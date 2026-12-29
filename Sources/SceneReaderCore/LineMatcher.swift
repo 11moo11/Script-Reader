@@ -1,0 +1,206 @@
+import Foundation
+
+/// Compares what the actor has said so far with the line in the script.
+public struct LineMatcher {
+
+    public struct Result: Equatable {
+        /// Indices into `words` that have been heard.
+        public var heard: Set<Int>
+        /// Share of the line heard, 0...1.
+        public var coverage: Double
+        /// The end of the line has been heard.
+        public var reachedEnd: Bool
+        public var spokeAnything: Bool
+
+        public static let empty = Result(heard: [], coverage: 0, reachedEnd: false, spokeAnything: false)
+    }
+
+    /// The line split for display, one entry per printed word.
+    public let words: [String]
+    private let tokens: [String]
+    private let owner: [Int]  // token index -> word index
+
+    public init(line: String) {
+        words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+        var tokens: [String] = []
+        var owner: [Int] = []
+        for (i, word) in words.enumerated() {
+            for t in Self.tokenize(word) {
+                tokens.append(t)
+                owner.append(i)
+            }
+        }
+        self.tokens = tokens
+        self.owner = owner
+    }
+
+    private static let aliases: [String: String] = [
+        "o": "oh", "ok": "okay", "mr": "mister", "mrs": "missus", "dr": "doctor", "st": "saint",
+    ]
+    private static let homophones: [Set<String>] = [
+        ["there", "their", "theyre"], ["to", "too", "two"], ["your", "youre"], ["its", "tis"],
+        ["here", "hear"], ["no", "know"], ["right", "write"], ["ay", "aye", "i", "eye"],
+        ["thee", "the"], ["by", "buy", "bye"], ["for", "four"], ["our", "hour", "are"],
+    ]
+
+    static func tokenize(_ s: String) -> [String] {
+        let separated = s.lowercased()
+            .replacingOccurrences(of: "--", with: " ")
+            .replacingOccurrences(of: "—", with: " ")
+            .replacingOccurrences(of: "–", with: " ")
+            .replacingOccurrences(of: "…", with: " ")
+            .replacingOccurrences(of: "...", with: " ")
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US"))
+        return separated.split(whereSeparator: \.isWhitespace).compactMap { raw in
+            var t = String(raw.filter { $0.isLetter || $0.isNumber })
+            if t.isEmpty { return nil }
+            // The recognizer writes "2" where the script says "two".
+            if let n = Int(t) { t = spellOut(n) }
+            return aliases[t] ?? t
+        }
+    }
+
+    private static func spellOut(_ n: Int) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.numberStyle = .spellOut
+        let s = f.string(from: NSNumber(value: n)) ?? String(n)
+        return String(s.filter { $0.isLetter || $0.isNumber })
+    }
+
+    private static func similarity(_ a: String, _ b: String) -> Double {
+        if a == b { return 1 }
+        if homophones.contains(where: { $0.contains(a) && $0.contains(b) }) { return 0.9 }
+        let longest = max(a.count, b.count)
+        guard min(a.count, b.count) >= 3, longest >= 4 else { return 0 }
+        let d = editDistance(Array(a), Array(b))
+        if d <= 1 { return 0.8 }
+        if d <= 2, longest >= 7 { return 0.7 }
+        return 0
+    }
+
+    private static func editDistance(_ a: [Swift.Character], _ b: [Swift.Character]) -> Int {
+        if abs(a.count - b.count) > 2 { return 3 }
+        var row = Array(0...b.count)
+        for i in 1...a.count {
+            var diagonal = row[0]
+            row[0] = i
+            for j in 1...b.count {
+                let above = row[j]
+                row[j] = min(above + 1, row[j - 1] + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1))
+                diagonal = above
+            }
+        }
+        return row[b.count]
+    }
+
+    public func match(_ transcript: String) -> Result {
+        let said = Self.tokenize(transcript)
+        let n = tokens.count, m = said.count
+        guard n > 0, m > 0 else {
+            var r = Result.empty
+            r.spokeAnything = m > 0
+            return r
+        }
+
+        // Order-preserving alignment. Unsaid words after the last match are
+        // free, so a partly spoken line lines up with its beginning.
+        enum Step { case match, joinExpected, joinSaid, skipExpected, skipSaid, start }
+        var score = Array(repeating: Array(repeating: -Double.infinity, count: m + 1), count: n + 1)
+        var step = Array(repeating: Array(repeating: Step.start, count: m + 1), count: n + 1)
+        score[0][0] = 0
+        for i in 0...n {
+            for j in 0...m where i > 0 || j > 0 {
+                var best = -Double.infinity
+                var how = Step.start
+                func consider(_ value: Double, _ s: Step) {
+                    if value > best { best = value; how = s }
+                }
+                if i > 0, j > 0 {
+                    let sim = Self.similarity(tokens[i - 1], said[j - 1])
+                    if sim > 0 { consider(score[i - 1][j - 1] + sim, .match) }
+                }
+                // "to-morrow" against "to morrow", and the reverse.
+                if i > 1, j > 0, tokens[i - 2] + tokens[i - 1] == said[j - 1] {
+                    consider(score[i - 2][j - 1] + 2, .joinExpected)
+                }
+                if i > 0, j > 1, said[j - 2] + said[j - 1] == tokens[i - 1] {
+                    consider(score[i - 1][j - 2] + 1, .joinSaid)
+                }
+                if i > 0 { consider(score[i - 1][j] - 0.15, .skipExpected) }
+                if j > 0 { consider(score[i][j - 1] - 0.1, .skipSaid) }
+                score[i][j] = best
+                step[i][j] = how
+            }
+        }
+
+        var i = (0...n).max { score[$0][m] < score[$1][m] } ?? 0
+        var j = m
+        var matched = Set<Int>()
+        while i > 0 || j > 0 {
+            switch step[i][j] {
+            case .match: matched.insert(i - 1); i -= 1; j -= 1
+            case .joinExpected: matched.insert(i - 1); matched.insert(i - 2); i -= 2; j -= 1
+            case .joinSaid: matched.insert(i - 1); i -= 1; j -= 2
+            case .skipExpected: i -= 1
+            case .skipSaid: j -= 1
+            case .start: i = 0; j = 0
+            }
+        }
+
+        // A printed word counts once all of its tokens are heard.
+        var heard = Set(matched.map { owner[$0] })
+        for (t, w) in owner.enumerated() where !matched.contains(t) { heard.remove(w) }
+
+        let tail = n >= 4 ? 2 : 1
+        return Result(
+            heard: heard,
+            coverage: Double(matched.count) / Double(n),
+            reachedEnd: matched.contains { $0 >= n - tail },
+            spokeAnything: true)
+    }
+
+    /// How long the actor must be quiet before moving on, or nil to keep waiting.
+    /// `threshold` is the share of words that must be heard.
+    public func quietNeeded(_ r: Result, threshold: Double) -> TimeInterval? {
+        if r.coverage >= threshold, r.reachedEnd { return r.coverage >= 0.999 ? 0.45 : 0.9 }
+        if r.coverage >= threshold { return 2.5 }
+        if r.reachedEnd, r.coverage >= threshold * 0.7 { return 3.0 }
+        // "Ay." and "O!" are often misheard, so any sound will do.
+        if tokens.count <= 2, r.spokeAnything { return 2.0 }
+        return nil
+    }
+}
+
+/// The speech recognizer can restart its transcript after a pause. This keeps
+/// the earlier part so the line is still matched as a whole.
+public struct TranscriptAccumulator {
+    private var committed = ""
+    private var current = ""
+
+    public init() {}
+
+    public var text: String {
+        [committed, current].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    public mutating func update(_ partial: String) {
+        if partial.isEmpty { return }
+        let old = LineMatcher.tokenize(current), new = LineMatcher.tokenize(partial)
+        if old.count >= 3, new.count * 2 < old.count, new.first != old.first {
+            commit()
+        }
+        current = partial
+    }
+
+    /// Call when one recognition request ends and another begins.
+    public mutating func commit() {
+        committed = text
+        current = ""
+    }
+
+    public mutating func reset() {
+        committed = ""
+        current = ""
+    }
+}
