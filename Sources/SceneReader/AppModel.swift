@@ -25,7 +25,7 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var settings = ScriptSettings() { didSet { saveSettings() } }
     @Published var rehearsal: Rehearsal?
-    @Published var voices = VoiceCatalog.english()
+    @Published var voices = VoiceCatalog.all()
 
     @AppStorage("mode") var mode = PracticeMode.fullScene
     @AppStorage("readDirections") var readDirections = false
@@ -37,6 +37,7 @@ final class AppModel: ObservableObject {
     let previewSpeaker = Speaker()
 
     init() {
+        NaturalVoices.client?.warmUp()
         if !lastScript.isEmpty, FileManager.default.fileExists(atPath: lastScript) {
             open(URL(fileURLWithPath: lastScript))
         }
@@ -113,7 +114,13 @@ final class AppModel: ObservableObject {
         for (name, voice) in settings.voices where voices.contains(where: { $0.id == voice }) {
             result[name] = (voice, 1)
         }
+        if NaturalVoices.client != nil { result[""] = (NaturalVoices.prefix + "bm_george", 1) }
         return result
+    }
+
+    func refreshVoices() {
+        NaturalVoices.refresh()
+        voices = VoiceCatalog.all()
     }
 
     func preview(_ name: String) {

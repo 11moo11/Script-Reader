@@ -6,12 +6,49 @@ struct Voice: Identifiable, Equatable {
     let name: String
     let language: String
     let gender: Gender
-    /// 3 premium, 2 enhanced, 1 standard.
+    /// 4 Kokoro, 3 premium, 2 enhanced, 1 standard.
     let quality: Int
 
+    var isNatural: Bool { id.hasPrefix(NaturalVoices.prefix) }
+
     var label: String {
+        if isNatural { return "\(name) (\(language), natural)" }
         let extra = quality == 3 ? ", Premium" : quality == 2 ? ", Enhanced" : ""
         return "\(name) (\(language)\(extra))"
+    }
+}
+
+/// The Kokoro voices, once `setup-voices.sh` has installed them.
+enum NaturalVoices {
+    static let prefix = "kokoro:"
+    private(set) static var client = find()
+
+    private static func find() -> KokoroClient? {
+        let files = FileManager.default
+        let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let caches = files.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return KokoroClient.installed(
+            in: support.appendingPathComponent("SceneReader/kokoro"),
+            cache: caches.appendingPathComponent("SceneReader/voices"))
+    }
+
+    static func refresh() {
+        if client == nil { client = find() }
+        client?.warmUp()
+    }
+
+    /// The pieces a speech is generated in.
+    static func requests(for text: String, voice: String, rate: Double) -> [SpeechRequest] {
+        let name = String(voice.dropFirst(prefix.count))
+        return SpeechRequest.chunks(text).map { SpeechRequest(text: $0, voice: name, speed: rate) }
+    }
+
+    static var voices: [Voice] {
+        guard client != nil else { return [] }
+        return KokoroVoice.all.map {
+            Voice(id: prefix + $0.id, name: $0.name, language: $0.isBritish ? "en-GB" : "en-US",
+                  gender: $0.gender, quality: 4)
+        }
     }
 }
 
@@ -21,9 +58,14 @@ enum VoiceCatalog {
     private static let knownMale = ["daniel", "alex", "rishi", "tom", "oliver", "aaron", "evan",
                                     "nathan", "fred", "arthur", "lee"]
 
+    /// Natural voices if installed, then the Mac's own.
+    static func all() -> [Voice] {
+        NaturalVoices.voices + system()
+    }
+
     /// English voices installed on this Mac, best first, without the joke and
     /// robot voices.
-    static func english() -> [Voice] {
+    private static func system() -> [Voice] {
         let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") }
         let natural = all.filter { voice in
             if voice.identifier.contains("eloquence") { return false }
@@ -65,14 +107,16 @@ enum VoiceCatalog {
     /// possible. Shared voices get a different pitch.
     static func assign(_ characters: [(name: String, gender: Gender)], from voices: [Voice])
         -> [String: (voice: String, pitch: Float)] {
+        let natural = voices.filter(\.isNatural)
+        let source = natural.isEmpty ? voices : natural
         var used: [String: Int] = [:]
         var result: [String: (voice: String, pitch: Float)] = [:]
         for character in characters {
-            var pool = voices.filter { $0.gender == character.gender }
-            if pool.isEmpty { pool = voices }
+            var pool = source.filter { $0.gender == character.gender }
+            if pool.isEmpty { pool = source }
             // `pool` is ordered best first, so ties go to the better voice.
             guard let voice = pool.min(by: { used[$0.id, default: 0] < used[$1.id, default: 0] }) else { continue }
-            let pitches: [Float] = [1.0, 0.88, 1.12, 0.8, 1.2]
+            let pitches: [Float] = [1.0, 0.95, 1.05]
             result[character.name] = (voice.id, pitches[used[voice.id, default: 0] % pitches.count])
             used[voice.id, default: 0] += 1
         }
@@ -80,43 +124,102 @@ enum VoiceCatalog {
     }
 }
 
-/// Speaks one piece of text at a time with the system voices.
-final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
+/// Speaks one piece of text at a time, with a natural or a system voice.
+final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    var onProblem: ((String) -> Void)?
+
     private let synthesizer = AVSpeechSynthesizer()
     private var current: AVSpeechUtterance?
+    private var player: AVAudioPlayer?
+    private var remaining: [SpeechRequest] = []
     private var completion: (() -> Void)?
+    /// Changes on every stop, to ignore audio that arrives too late.
+    private var turn = 0
 
     override init() {
         super.init()
         synthesizer.delegate = self
     }
 
-    /// `rate` is relative to normal speed (1.0).
+    /// `rate` is relative to normal speed (1.0). `pitch` only affects system voices.
     func speak(_ text: String, voice: String?, pitch: Float = 1, rate: Double = 1,
                completion: (() -> Void)? = nil) {
         stop()
+        self.completion = completion
+        if let voice, voice.hasPrefix(NaturalVoices.prefix), NaturalVoices.client != nil {
+            remaining = NaturalVoices.requests(for: text, voice: voice, rate: rate)
+            playNext()
+        } else {
+            speakWithSystem(text, voice: voice, pitch: pitch, rate: rate)
+        }
+    }
+
+    func stop() {
+        turn += 1
+        current = nil
+        completion = nil
+        remaining = []
+        player?.stop()
+        player = nil
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    private func speakWithSystem(_ text: String, voice: String?, pitch: Float, rate: Double) {
         let utterance = AVSpeechUtterance(string: text)
         if let voice { utterance.voice = AVSpeechSynthesisVoice(identifier: voice) }
         utterance.pitchMultiplier = pitch
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * Float(rate)
         current = utterance
-        self.completion = completion
         synthesizer.speak(utterance)
     }
 
-    func stop() {
+    private func playNext() {
+        guard let client = NaturalVoices.client, !remaining.isEmpty else {
+            finish()
+            return
+        }
+        let request = remaining.removeFirst()
+        let requested = turn
+        client.synthesize(request) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, requested == self.turn else { return }
+                do {
+                    let player = try AVAudioPlayer(contentsOf: result.get())
+                    player.delegate = self
+                    self.player = player
+                    guard player.play() else { throw KokoroError(message: "The audio wouldn't play.") }
+                    // Get the next sentence ready while this one plays.
+                    if let next = self.remaining.first { client.synthesize(next) { _ in } }
+                } catch {
+                    // Carry on with the Mac's voice rather than stalling the scene.
+                    self.onProblem?(error.localizedDescription)
+                    let rest = ([request] + self.remaining).map(\.text).joined(separator: " ")
+                    self.remaining = []
+                    self.speakWithSystem(rest, voice: nil, pitch: 1, rate: request.speed)
+                }
+            }
+        }
+    }
+
+    private func finish() {
+        let done = completion
         current = nil
         completion = nil
-        synthesizer.stopSpeaking(at: .immediate)
+        done?()
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         DispatchQueue.main.async { [weak self] in
             guard let self, utterance === self.current else { return }
-            let done = self.completion
-            self.current = nil
-            self.completion = nil
-            done?()
+            self.finish()
+        }
+    }
+
+    func audioPlayerDidFinishPlaying(_ finished: AVAudioPlayer, successfully flag: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, finished === self.player else { return }
+            self.player = nil
+            self.playNext()
         }
     }
 }

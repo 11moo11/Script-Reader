@@ -39,12 +39,24 @@ microphone in System Settings → Sound → Input, or partner voices will sound 
 Click any line to jump to it. **My cues only** plays just the line before each
 of yours. **Hide my lines** blanks your words until you say them.
 
-## Better voices
+## Natural voices
 
-In System Settings → Accessibility → Spoken Content (called Read & Speak on
-newer versions) → System Voice → Manage Voices, download some Enhanced or
-Premium English voices, including a few male ones. Then press **Refresh
-Voices**.
+The Mac's standard voices sound robotic. [Kokoro](https://github.com/thewh1teagle/kokoro-onnx)
+is a free, open-source model that sounds far more human and runs entirely on
+your Mac. Install it once:
+
+```bash
+sh setup-voices.sh
+```
+
+It downloads about 450 MB into
+`~/Library/Application Support/SceneReader/kokoro`; delete that folder to
+remove it. Then reopen Scene Reader, or press **Refresh Voices**. Characters get
+Kokoro voices automatically. Lines are generated as the rehearsal starts and
+kept in `~/Library/Caches/SceneReader`, so repeats start at once.
+
+Without Kokoro, download Premium English voices in System Settings →
+Accessibility → Spoken Content (or Read & Speak) → System Voice → Manage Voices.
 
 ## If the script comes out wrong
 

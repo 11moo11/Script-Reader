@@ -61,6 +61,9 @@ final class Rehearsal: ObservableObject {
             playlist = elements.indices.filter { elements[$0].kind == .dialogue || options.readDirections }
         }
 
+        speaker.onProblem = { [weak self] message in
+            MainActor.assumeIsolated { self?.problem = message }
+        }
         listener.onTranscript = { [weak self] text in
             MainActor.assumeIsolated { self?.hear(text) }
         }
@@ -77,6 +80,7 @@ final class Rehearsal: ObservableObject {
     func start(at element: Int) {
         let first = playlist.firstIndex { $0 >= element } ?? 0
         index = first
+        prepareVoices(from: first)
         Task {
             if let denied = await Listener.requestPermissions() {
                 problem = denied + " You can still practise by pressing Space after each line."
@@ -95,6 +99,19 @@ final class Rehearsal: ObservableObject {
             }
             play(first)
         }
+    }
+
+    /// Generates natural voices ahead of time: the partners' lines from here
+    /// on, then the earlier ones, then mine for "Line!".
+    private func prepareVoices(from position: Int) {
+        guard let client = NaturalVoices.client else { return }
+        let ordered = (playlist[position...] + playlist[..<position]).map { scene.elements[$0] }
+        let lines = ordered.filter { $0.speaker != me } + ordered.filter { $0.speaker == me }
+        client.prefetch(lines.flatMap { element -> [SpeechRequest] in
+            guard let voice = voices[element.speaker ?? ""]?.voice,
+                  voice.hasPrefix(NaturalVoices.prefix) else { return [] }
+            return NaturalVoices.requests(for: element.spoken, voice: voice, rate: options.rate)
+        })
     }
 
     private func leaveLine() {
@@ -121,7 +138,8 @@ final class Rehearsal: ObservableObject {
             listen(to: element)
         } else {
             phase = .partner
-            let voice = element.speaker.flatMap { voices[$0] }
+            // The empty name is the narrator, who reads stage directions.
+            let voice = voices[element.speaker ?? ""]
             let current = turn
             speaker.speak(element.spoken, voice: voice?.voice, pitch: voice?.pitch ?? 1,
                           rate: options.rate) { [weak self] in
@@ -221,5 +239,6 @@ final class Rehearsal: ObservableObject {
         leaveLine()
         phase = .finished
         listener.stopEngine()
+        NaturalVoices.client?.prefetch([])
     }
 }

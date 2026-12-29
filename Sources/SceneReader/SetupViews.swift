@@ -122,10 +122,17 @@ struct SetupView: View {
                     ForEach(script.characters.filter { scene.speakers.contains($0.name) }) { c in
                         characterRow(c)
                     }
-                    Text("For more natural voices, download “Enhanced” or “Premium” English voices in System Settings → Accessibility → Spoken Content (or Read & Speak) → System Voice → Manage Voices, then press Refresh.")
+                    Text(NaturalVoices.client != nil
+                         ? "Natural voices (Kokoro) are on."
+                         : "For voices that sound human, run “sh setup-voices.sh” in Terminal from the Scene Reader folder, then press Refresh.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Button("Refresh Voices") { model.voices = VoiceCatalog.english() }
+                        .textSelection(.enabled)
+                    HStack {
+                        Button("Refresh Voices") { model.refreshVoices() }
+                        Button("Choose Voices Automatically") { model.settings.voices = [:] }
+                            .disabled(model.settings.voices.isEmpty)
+                    }
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
