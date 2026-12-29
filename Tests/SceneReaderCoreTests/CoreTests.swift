@@ -1,0 +1,195 @@
+import XCTest
+@testable import SceneReaderCore
+
+final class ParserTests: XCTestCase {
+
+    func speeches(_ scene: ScriptScene) -> [String] {
+        scene.elements.filter { $0.kind == .dialogue }.map { "\($0.speaker!)|\($0.spoken)" }
+    }
+
+    func testColonStyleWithActsAndScenes() {
+        let script = ScriptParser.parse("""
+        THE VISIT
+        CHARACTERS
+        MOTHER, a widow in her sixties
+        SAM, her son
+        ACT I
+        SCENE 1
+        (A kitchen. Morning.)
+        MOTHER: You're up early.
+        SAM: (yawning) I couldn't sleep,
+        not with all that noise.
+        MOTHER: What noise?
+        SAM: The birds.
+        SCENE 2
+        SAM: I'm leaving.
+        MOTHER: So soon?
+        ACT II
+        SAM: I came back.
+        MOTHER: I knew you would.
+        """)
+        XCTAssertEqual(script.scenes.map(\.title), ["Act 1, Scene 1", "Act 1, Scene 2", "Act 2"])
+        XCTAssertEqual(speeches(script.scenes[0]), [
+            "Mother|You're up early.",
+            "Sam|I couldn't sleep, not with all that noise.",
+            "Mother|What noise?",
+            "Sam|The birds.",
+        ])
+        let byName = Dictionary(uniqueKeysWithValues: script.characters.map { ($0.name, $0.gender) })
+        XCTAssertEqual(byName, ["Mother": .female, "Sam": .male])
+    }
+
+    func testNameOnItsOwnLine() {
+        let script = ScriptParser.parse("""
+        ACT ONE
+        NORA
+        Hide the tree carefully, Helen.
+        HELEN
+        (at the door)
+        Yes, ma'am.
+        NORA
+        And be sure the children
+        do not see it.
+        PORTER
+        Sixpence.
+        NORA
+        Here is a shilling.
+        HELEN
+        NO!
+        (Exit Porter.)
+        """)
+        XCTAssertEqual(speeches(script.scenes[0]), [
+            "Nora|Hide the tree carefully, Helen.",
+            "Helen|Yes, ma'am.",
+            "Nora|And be sure the children do not see it.",
+            "Porter|Sixpence.",
+            "Nora|Here is a shilling.",
+            "Helen|NO!",
+        ])
+    }
+
+    func testPeriodStyleVerseWithLineNumbersAndAsides() {
+        let script = ScriptParser.parse("""
+        Dramatis Personae
+        CLAUDIUS, King of Denmark
+        HAMLET, son to the former king
+        GERTRUDE, Queen of Denmark, mother to Hamlet
+        ACT I. SCENE II. A room of state in the castle.
+        Enter the King, Queen, and Hamlet.
+        CLAUDIUS. But now, my cousin Hamlet, and my son—
+        HAMLET. [aside] A little more than kin, and less than kind.
+        CLAUDIUS. How is it that the clouds still hang on you?
+        HAMLET. Not so, my lord; I am too much i' the sun.
+        GERTRUDE. Good Hamlet, cast thy nighted colour off,
+        And let thine eye look like a friend on Denmark.    70
+        HAMLET. Ay, madam, it is common.
+        GERTRUDE. If it be,
+        Why seems it so particular with thee?
+        """)
+        XCTAssertEqual(script.scenes.map(\.title), ["Act 1, Scene 2"])
+        XCTAssertEqual(speeches(script.scenes[0])[1], "Hamlet|A little more than kin, and less than kind.")
+        XCTAssertEqual(speeches(script.scenes[0])[4],
+                       "Gertrude|Good Hamlet, cast thy nighted colour off, And let thine eye look like a friend on Denmark.")
+        let byName = Dictionary(uniqueKeysWithValues: script.characters.map { ($0.name, $0.gender) })
+        XCTAssertEqual(byName, ["Claudius": .male, "Hamlet": .male, "Gertrude": .female])
+    }
+
+    func testAbbreviatedTitleCaseNames() {
+        var text = "ACT I\n"
+        for _ in 0..<4 {
+            text += "Jack. Is that clever?\nAlgernon. It is perfectly phrased!\nYes. Quite true.\n"
+        }
+        let script = ScriptParser.parse(text)
+        XCTAssertEqual(Set(script.characters.map(\.name)), ["Jack", "Algernon"])
+    }
+
+    func testRunningHeadersAndPageNumbersAreRemoved() {
+        var lines: [SourceLine] = []
+        for page in 0..<6 {
+            lines.append(SourceLine("The Long Night — \(page + 3)", page: page))
+            if page == 0 { lines.append(SourceLine("ACT 1", page: page)) }
+            lines.append(SourceLine("ANNA: This is speech number one on page.", page: page))
+            lines.append(SourceLine("BEN: And this answers it, which", page: page))
+            lines.append(SourceLine("carries on to here.", page: page))
+            lines.append(SourceLine("\(page + 3)", page: page))
+        }
+        let script = ScriptParser.parse(lines)
+        XCTAssertEqual(script.scenes.count, 1)
+        XCTAssertFalse(script.scenes[0].elements.contains { $0.text.contains("Long Night") })
+        XCTAssertEqual(script.scenes[0].lineCount(for: "Ben"), 6)
+    }
+
+    func testItalicLinesAreStageDirections() {
+        let script = ScriptParser.parse([
+            SourceLine("ROSA: Wait."),
+            SourceLine("She crosses to the window and looks out.", isItalic: true),
+            SourceLine("TOM: For what?"),
+            SourceLine("ROSA: For him."),
+            SourceLine("TOM: He is not coming."),
+        ])
+        XCTAssertEqual(speeches(script.scenes[0]).first, "Rosa|Wait.")
+        XCTAssertEqual(script.scenes[0].title, "Whole script")
+    }
+
+    func testNoDialogueGivesEmptyScript() {
+        XCTAssertTrue(ScriptParser.parse("Just some prose.\nMore prose.").scenes.isEmpty)
+    }
+}
+
+final class GenderTests: XCTestCase {
+    func testClues() {
+        XCTAssertEqual(GenderGuesser.guess(name: "Father"), .male)
+        XCTAssertEqual(GenderGuesser.guess(name: "Mrs. Webb"), .female)
+        XCTAssertEqual(GenderGuesser.guess(name: "Robin", about: "a young man"), .male)
+        XCTAssertEqual(GenderGuesser.guess(name: "Kit", about: "friend to the Queen"), .unknown)
+        XCTAssertEqual(GenderGuesser.guess(name: "Zed", directions: ["(Zed removes her hat.)"]), .female)
+    }
+}
+
+final class MatcherTests: XCTestCase {
+    let line = LineMatcher(line: "To be, or not to be, that is the question:")
+
+    func testPartialLineMatchesTheBeginning() {
+        let r = line.match("to be")
+        XCTAssertEqual(r.heard, [0, 1])
+        XCTAssertFalse(r.reachedEnd)
+        XCTAssertNil(line.quietNeeded(r, threshold: 0.7))
+    }
+
+    func testFullLine() {
+        let r = line.match("to be or not to be that is the question")
+        XCTAssertEqual(r.coverage, 1)
+        XCTAssertTrue(r.reachedEnd)
+        XCTAssertEqual(line.quietNeeded(r, threshold: 0.7), 0.45)
+    }
+
+    func testToleratesMistakesAndExtraWords() {
+        let r = line.match("um to be or not to bee that's the questions")
+        XCTAssertGreaterThan(r.coverage, 0.7)
+        XCTAssertTrue(r.reachedEnd)
+    }
+
+    func testWrongLineDoesNotPass() {
+        let r = line.match("my kingdom for a horse")
+        XCTAssertNil(line.quietNeeded(r, threshold: 0.7))
+    }
+
+    func testNumbersCompoundsAndShortLines() {
+        XCTAssertEqual(LineMatcher(line: "Room twenty-five.").match("room 25").coverage, 1)
+        XCTAssertEqual(LineMatcher(line: "Until to-morrow—then.").match("until tomorrow then").coverage, 1)
+        XCTAssertEqual(LineMatcher(line: "Every-thing!").match("every thing").coverage, 1)
+        let short = LineMatcher(line: "Ay.")
+        XCTAssertNotNil(short.quietNeeded(short.match("hey"), threshold: 0.7))
+    }
+
+    func testAccumulatorSurvivesRecognizerRestart() {
+        var a = TranscriptAccumulator()
+        a.update("to be or not")
+        a.update("to be or not to be")
+        a.update("that is")
+        XCTAssertEqual(a.text, "to be or not to be that is")
+        a.commit()
+        a.update("the question")
+        XCTAssertEqual(a.text, "to be or not to be that is the question")
+    }
+}

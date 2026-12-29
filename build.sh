@@ -1,0 +1,18 @@
+#!/bin/sh
+# Builds "Scene Reader.app" next to this script.
+set -e
+cd "$(dirname "$0")"
+
+swift build -c release
+BIN="$(swift build -c release --show-bin-path)/SceneReader"
+
+APP="Scene Reader.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS"
+cp "$BIN" "$APP/Contents/MacOS/SceneReader"
+cp Info.plist "$APP/Contents/Info.plist"
+codesign --force --sign - "$APP"
+
+echo
+echo "Built: $(pwd)/$APP"
+echo "Open it with:  open \"$APP\""
