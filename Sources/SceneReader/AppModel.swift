@@ -16,6 +16,8 @@ struct ScriptSettings: Codable {
     var sounds: [String: String]?
     /// Voices put on for one part only, by scene and character.
     var sceneVoices: [Int: [String: String]]?
+    /// What I wrote in the margins.
+    var marks: [ScriptMark]?
     /// Whether the page about the whole play is showing instead of a scene.
     var showsWholePlay: Bool?
 }
@@ -240,12 +242,33 @@ final class AppModel: ObservableObject {
         return script.scenes[settings.sceneID]
     }
 
-    private func noteKey(_ element: ScriptElement) -> String { "\(element.speaker ?? "")|\(element.spoken)" }
+    private func noteKey(_ element: ScriptElement) -> String { ScriptMark.key(element) }
 
-    /// The script's directions, with my changes on top.
+    /// My marks in a scene, by line.
+    func marks(in scene: ScriptScene) -> [Int: [ScriptMark]] { ScriptMark.placed(settings.marks ?? [], in: scene) }
+
+    /// Adds a mark, or replaces the one it was changed from.
+    func save(_ mark: ScriptMark) {
+        var marks = settings.marks ?? []
+        if let i = marks.firstIndex(where: { $0.id == mark.id }) { marks[i] = mark } else { marks.append(mark) }
+        settings.marks = marks
+    }
+
+    func remove(_ mark: ScriptMark) { settings.marks?.removeAll { $0.id == mark.id } }
+
+    /// What I wrote for myself in a scene, by line.
+    private func ownNotes(in scene: ScriptScene) -> [Int: String] {
+        marks(in: scene).compactMapValues { marks in
+            let texts = marks.filter { $0.about == nil && !$0.text.isEmpty }.map(\.text)
+            return texts.isEmpty ? nil : texts.joined(separator: "\n")
+        }
+    }
+
+    /// The script's directions and my marks, with my changes to a line on top.
     func notes(for scene: ScriptScene) -> [Int: String] {
         guard takesDirection else { return [:] }
-        var notes = Delivery.notes(for: scene)
+        // Ming only takes the name of a feeling, which should be the speaker's own.
+        var notes = Delivery.notes(for: scene, marks: settings.marks ?? [], reactions: engine != .ming)
         if let mine = settings.notes {
             for element in scene.elements { if let note = mine[noteKey(element)] { notes[element.id] = note } }
         }
@@ -334,7 +357,7 @@ final class AppModel: ObservableObject {
         let scene = script.scenes[settings.sceneID]
         let session = Rehearsal(
             scene: scene, me: me, voices: voiceAssignments(in: scene),
-            notes: notes(for: scene), sounds: settings.sounds ?? [:],
+            notes: notes(for: scene), ownNotes: ownNotes(in: scene), sounds: settings.sounds ?? [:],
             options: .init(cuesOnly: mode == .cuesOnly, readDirections: readDirections,
                            hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate))
         rehearsal = session

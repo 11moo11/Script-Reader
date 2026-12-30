@@ -33,6 +33,8 @@ final class Rehearsal: ObservableObject {
     let scene: ScriptScene
     let me: String
     let options: Options
+    /// What I wrote for myself, by element id.
+    let ownNotes: [Int: String]
     /// Indices into `scene.elements` that this run plays, in order.
     let playlist: [Int]
 
@@ -56,11 +58,12 @@ final class Rehearsal: ObservableObject {
     private var hearsPartner = false
 
     init(scene: ScriptScene, me: String, voices: [String: (voice: String, pitch: Float)],
-         notes: [Int: String] = [:], sounds: [String: String] = [:], options: Options) {
+         notes: [Int: String] = [:], ownNotes: [Int: String] = [:], sounds: [String: String] = [:], options: Options) {
         self.scene = scene
         self.me = me
         self.voices = voices
         self.notes = notes
+        self.ownNotes = ownNotes
         self.sounds = sounds
         self.options = options
 

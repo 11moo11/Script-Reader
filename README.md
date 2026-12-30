@@ -83,6 +83,19 @@ from the script, and a feeling carries on through a character's next few lines.
 the result. These engines need a moment per line, so press **Record Part First**
 to have the whole part ready before you start.
 
+### Marking up the script
+
+Switch a part from **Practice** to **Script** to read it as a page. Click a line to
+write a note next to it:
+
+- **Just for me** is a private note. It appears above the line when you rehearse.
+- **About a character**, such as "Father is resigned", directs the voices, from that
+  line to the end of the part or for that line only. Father plays it, and with Qwen
+  whoever answers him is told about it too, even if Father is you. Ming only follows
+  the feeling itself; Kokoro and the Mac's voices can't take direction.
+
+Control-click a line to highlight it or hear it.
+
 ### Pronunciations
 
 **Full Production** has a field under each character's name, and **All

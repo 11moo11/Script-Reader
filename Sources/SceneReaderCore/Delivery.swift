@@ -53,12 +53,28 @@ public enum Delivery {
     /// A short acting note for each spoken line that has something to go on,
     /// by element id: the script's own directions, or how the speaker felt
     /// moments ago, and what the punctuation suggests.
-    public static func notes(for scene: ScriptScene) -> [Int: String] {
+    ///
+    /// My marks add how a character is from some line on. With `reactions`,
+    /// whoever speaks to that character is told about it as well.
+    public static func notes(for scene: ScriptScene, marks: [ScriptMark] = [], reactions: Bool = true) -> [Int: String] {
+        let placed = ScriptMark.placed(marks.filter { $0.about != nil && !$0.text.isEmpty }, in: scene)
+        var state: [String: String] = [:]
         var result: [Int: String] = [:]
         var mood: [String: (note: String, at: Int)] = [:]
-        for (i, element) in scene.elements.enumerated() where element.kind == .dialogue {
-            guard let speaker = element.speaker else { continue }
+        for (i, element) in scene.elements.enumerated() {
+            var now = state
+            for mark in placed[element.id] ?? [] {
+                guard let name = mark.about else { continue }
+                now[name] = mark.text
+                if mark.lasts {
+                    state[name] = mark.text
+                    mood[name] = nil
+                }
+            }
+            guard element.kind == .dialogue, let speaker = element.speaker else { continue }
             var parts: [String] = []
+            // The script's own direction comes last, as it is about this line.
+            if let mine = now[speaker] { parts.append(mine) }
             let directions = asides(in: element.text).filter(isDirection)
             if !directions.isEmpty {
                 let note = directions.joined(separator: ", then ")
@@ -68,9 +84,22 @@ public enum Delivery {
                 parts.append("still " + last.note)
             }
             if let hint = punctuation(element.spoken) { parts.append(hint) }
+            if reactions, !now.isEmpty, let other = listener(at: i, in: scene), let theirs = now[other] {
+                parts.append("responding to \(other)'s mood (\(theirs))")
+            }
             if !parts.isEmpty { result[element.id] = parts.joined(separator: ", ") }
         }
         return result
+    }
+
+    /// Whom a line is probably said to: the last other person who spoke, or
+    /// at the start of a scene, the next.
+    private static func listener(at i: Int, in scene: ScriptScene) -> String? {
+        let speaker = scene.elements[i].speaker
+        func isOther(_ element: ScriptElement) -> Bool {
+            element.kind == .dialogue && element.speaker != nil && element.speaker != speaker
+        }
+        return (scene.elements[..<i].last(where: isOther) ?? scene.elements[(i + 1)...].first(where: isOther))?.speaker
     }
 
     /// Whether an aside says how to speak rather than where to walk.

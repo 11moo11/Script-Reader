@@ -59,12 +59,20 @@ struct RehearsalView: View {
                 // Not lazy: scrolling to a line needs every height to be exact.
                 VStack(alignment: .leading, spacing: 30) {
                     ForEach(Array(rehearsal.playlist.enumerated()), id: \.element) { position, i in
-                        LyricLine(element: rehearsal.scene.elements[i],
-                                  mine: rehearsal.scene.elements[i].speaker == rehearsal.me,
-                                  state: state(at: position),
-                                  hidden: isHidden(at: position),
-                                  heard: position == rehearsal.index ? rehearsal.heard.heard : [])
-                            .equatable()
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let note = rehearsal.ownNotes[rehearsal.scene.elements[i].id] {
+                                Label(note, systemImage: "pencil")
+                                    .font(.title3)
+                                    .foregroundStyle(.yellow)
+                                    .opacity([.current, .cue].contains(state(at: position)) ? 0.95 : 0.3)
+                            }
+                            LyricLine(element: rehearsal.scene.elements[i],
+                                      mine: rehearsal.scene.elements[i].speaker == rehearsal.me,
+                                      state: state(at: position),
+                                      hidden: isHidden(at: position),
+                                      heard: position == rehearsal.index ? rehearsal.heard.heard : [])
+                                .equatable()
+                        }
                             .id(i)
                             .contentShape(Rectangle())
                             .onTapGesture { rehearsal.jump(to: i) }

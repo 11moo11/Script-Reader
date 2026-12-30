@@ -86,6 +86,7 @@ struct SetupView: View {
         .onChange(of: model.settings.sceneVoices) { sceneChanged() }
         .onChange(of: model.settings.genders) { sceneChanged() }
         .onChange(of: model.settings.sounds) { sceneChanged() }
+        .onChange(of: model.settings.marks) { sceneChanged() }
     }
 
     private func sceneChanged() {
