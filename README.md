@@ -53,6 +53,9 @@ microphone in System Settings → Sound → Input, or partner voices will sound 
 | R | Repeat your cue |
 | L | "Line!": hear your own line |
 | P | Pause |
+| D | Read stage directions, or leave them out |
+| H | Hide your lines until you say them |
+| T | Show your tone as you speak |
 | Esc | Leave the rehearsal |
 
 Click any line to jump to it. Move the mouse to see the buttons; they fade away
@@ -111,6 +114,9 @@ Install the **Tone Listener** (324 MB, Apple silicon) from a part's **My deliver
 section or from Settings. It is
 [emotion2vec+](https://github.com/ddlBoJack/emotion2vec), and it runs on your Mac.
 
+- Press **Tone** (T) while you rehearse to see how a line feels as you say it. Taller
+  bars are louder, and their colour is the feeling, which is named beside them. It
+  follows your last few seconds, then shows how the whole line came across.
 - When a scene ends, a review lists your lines with the feeling each one gave, next
   to what the script or your notes ask for. Press play to hear yourself. Notes about
   volume and pace, such as "whispering" or "slowly", are compared with your other lines.

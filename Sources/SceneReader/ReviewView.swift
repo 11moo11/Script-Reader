@@ -6,10 +6,9 @@ import SwiftUI
 struct ReviewView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var rehearsal: Rehearsal
-    /// What I was going for, by element id.
-    let aims: [Int: String]
     @StateObject private var player = TakePlayer()
 
+    private var aims: [Int: String] { rehearsal.aims }
     private var lines: [ScriptElement] { rehearsal.scene.elements.filter { rehearsal.takes[$0.id] != nil } }
 
     var body: some View {
@@ -59,7 +58,7 @@ struct ReviewView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(line.spoken).lineLimit(2)
                 if let aim = aims[line.id] { Text("Aim: \(aim)").font(.callout).foregroundStyle(.purple) }
-                Text(!take.isJudged ? "Listening…" : review?.remark ?? remark(take.heard))
+                Text(!take.isJudged ? "Listening…" : review?.remark ?? HeardTone.remark(take.heard))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -71,14 +70,6 @@ struct ReviewView: View {
             .help("Hear yourself")
         }
         .padding(.vertical, 5)
-    }
-
-    private func remark(_ heard: HeardTone?) -> String {
-        switch heard?.feeling {
-        case nil: return "No clear feeling."
-        case .neutral?: return "Sounded fairly even."
-        case let feeling?: return "Came across as \(feeling.rawValue)."
-        }
     }
 
     @ViewBuilder private func icon(_ review: ToneReview?) -> some View {

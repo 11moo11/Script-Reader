@@ -63,6 +63,53 @@ public struct HeardTone: Equatable {
 
     /// The feeling that came across, if one clearly did.
     public var feeling: Emotion? { scores.first { $0.value >= 0.6 }?.key }
+
+    /// What to say about a line that nothing was asked of.
+    public static func remark(_ heard: HeardTone?) -> String {
+        switch heard?.feeling {
+        case nil: return "No clear feeling."
+        case .neutral?: return "Sounded fairly even."
+        case let feeling?: return "Came across as \(feeling.rawValue)."
+        }
+    }
+}
+
+/// How a line sounds while it is being said. Single readings of the last few
+/// seconds jump about, so each one only moves the picture part of the way.
+public struct LiveTone: Equatable {
+    /// How much of a line each reading should hear, in seconds.
+    public static let window = 4.0
+
+    private var scores: [Emotion: Double]?
+
+    public init() {}
+
+    public mutating func add(_ heard: HeardTone) {
+        guard let old = scores else { return scores = heard.scores }
+        scores = Dictionary(uniqueKeysWithValues: Emotion.allCases.map {
+            ($0, ((old[$0] ?? 0) + (heard.scores[$0] ?? 0)) / 2)
+        })
+    }
+
+    private var strongest: (feeling: Emotion, score: Double)? {
+        Emotion.allCases.filter { $0 != .neutral }.map { ($0, scores?[$0] ?? 0) }.max { $0.1 < $1.1 }
+    }
+
+    /// The feeling to show, even if there is only a little of it.
+    public var feeling: Emotion? {
+        guard let scores else { return nil }
+        if let strongest, strongest.score >= 0.2 { return strongest.feeling }
+        return (scores[.neutral] ?? 0) >= 0.4 ? .neutral : nil
+    }
+
+    public var words: String {
+        guard scores != nil else { return "Listening…" }
+        switch feeling {
+        case nil: return "Hard to read"
+        case .neutral?: return "Even"
+        case let feeling?: return (strongest?.score ?? 0) >= 0.5 ? feeling.rawValue.capitalized : "Slightly \(feeling.rawValue)"
+        }
+    }
 }
 
 /// Whether a line came across the way its note asks.

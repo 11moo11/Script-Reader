@@ -74,6 +74,8 @@ final class AppModel: ObservableObject {
     @AppStorage("strictness") var strictness = 0.7
     @AppStorage("rate") var rate = 1.0
     @AppStorage("toneFeedback") var toneFeedback = true
+    /// Show how I sound while I speak.
+    @AppStorage("showsTone") var showsTone = false
     @AppStorage("partnersReact") var partnersReact = true
     /// The script as it was read, before my corrections.
     private var original: Script?
@@ -520,15 +522,13 @@ final class AppModel: ObservableObject {
         // The rehearsal records whatever is missing itself.
         stopRecording()
         let scene = script.scenes[settings.sceneID]
-        let listens = toneFeedback || (canReact && partnersReact)
-        if listens { tone?.warmUp() }
         let session = Rehearsal(
             scene: scene, me: me, voices: voiceAssignments(in: scene),
-            notes: notes(for: scene), ownNotes: ownNotes(in: scene), sounds: settings.sounds ?? [:],
-            tone: listens ? tone : nil, reactions: reactions(in: scene),
+            notes: notes(for: scene), ownNotes: ownNotes(in: scene), aims: aims(in: scene), sounds: settings.sounds ?? [:],
+            tone: tone, showsTone: showsTone, reactions: reactions(in: scene),
             options: .init(cuesOnly: mode == .cuesOnly, readDirections: readDirections,
                            hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate,
-                           givesFeedback: toneFeedback && tone != nil))
+                           givesFeedback: toneFeedback))
         rehearsal = session
         session.start(at: index)
     }

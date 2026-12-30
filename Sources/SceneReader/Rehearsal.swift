@@ -44,19 +44,26 @@ final class Rehearsal: ObservableObject {
 
     let scene: ScriptScene
     let me: String
-    let options: Options
+    @Published private(set) var options: Options
     /// What I wrote for myself, by element id.
     let ownNotes: [Int: String]
+    /// What I'm going for in my own lines, by element id.
+    let aims: [Int: String]
     /// Indices into `scene.elements` that this run plays, in order.
-    let playlist: [Int]
+    @Published private(set) var playlist: [Int]
+    /// How I sound at this moment, while `showsTone`.
+    let meter = ToneMeter()
+    @Published private(set) var showsTone: Bool
+    /// The line I finished last, by element id, until I start another.
+    @Published private(set) var lastTake: Int?
 
     private let voices: [String: (voice: String, pitch: Float)]
     /// How to say each line, by element id.
     private let notes: [Int: String]
     /// How names sound, by name.
     private let sounds: [String: String]
-    /// Hears how I say my lines, if it is installed and wanted.
-    private let tone: ToneClient?
+    /// Hears how I say my lines, if it is installed.
+    private var tone: ToneClient?
     /// Other ways to say the replies to my lines, by element id and how I sound.
     private let reactions: [Int: [Emotion: String]]
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SceneReader-takes-\(UUID().uuidString)")
@@ -69,42 +76,30 @@ final class Rehearsal: ObservableObject {
     private var advanceTimer: DispatchWorkItem?
 
     private var cutInWatch: Task<Void, Never>?
+    private var toneWatch: Task<Void, Never>?
     /// The partner's line, when listening began while it was being spoken.
     private var cue: String?
     /// The microphone last heard the partner, so I'm not wearing headphones.
     private var hearsPartner = false
 
     init(scene: ScriptScene, me: String, voices: [String: (voice: String, pitch: Float)],
-         notes: [Int: String] = [:], ownNotes: [Int: String] = [:], sounds: [String: String] = [:],
-         tone: ToneClient? = nil, reactions: [Int: [Emotion: String]] = [:], options: Options) {
+         notes: [Int: String] = [:], ownNotes: [Int: String] = [:], aims: [Int: String] = [:],
+         sounds: [String: String] = [:], tone: ToneClient? = nil, showsTone: Bool = false, reactions: [Int: [Emotion: String]] = [:], options: Options) {
         self.scene = scene
         self.me = me
         self.voices = voices
         self.notes = notes
         self.ownNotes = ownNotes
+        self.aims = aims
         self.tone = tone
+        self.showsTone = showsTone && tone != nil
         self.reactions = tone == nil ? [:] : reactions
         self.sounds = sounds
         self.options = options
 
-        let elements = scene.elements
-        if options.cuesOnly {
-            // Each of my lines, preceded by the line spoken just before it.
-            var keep = Set<Int>()
-            var previous: Int?
-            for (i, element) in elements.enumerated() where element.kind == .dialogue {
-                if element.speaker == me {
-                    keep.insert(i)
-                    if let previous { keep.insert(previous) }
-                }
-                previous = i
-            }
-            playlist = keep.sorted()
-        } else {
-            playlist = elements.indices.filter { elements[$0].kind == .dialogue || options.readDirections }
-        }
+        playlist = Self.playlist(of: scene, for: me, options)
 
-        listener.keepsTakes = tone != nil
+        listenForTone()
         speaker.onProblem = { [weak self] message in
             MainActor.assumeIsolated { self?.problem = message }
         }
@@ -122,6 +117,24 @@ final class Rehearsal: ObservableObject {
         listener.onProblem = { [weak self] message in
             MainActor.assumeIsolated { self?.problem = message }
         }
+    }
+
+    private static func playlist(of scene: ScriptScene, for me: String, _ options: Options) -> [Int] {
+        let elements = scene.elements
+        if options.cuesOnly {
+            // Each of my lines, preceded by the line spoken just before it.
+            var keep = Set<Int>()
+            var previous: Int?
+            for (i, element) in elements.enumerated() where element.kind == .dialogue {
+                if element.speaker == me {
+                    keep.insert(i)
+                    if let previous { keep.insert(previous) }
+                }
+                previous = i
+            }
+            return keep.sorted()
+        }
+        return elements.indices.filter { elements[$0].kind == .dialogue || options.readDirections }
     }
 
     var currentElement: Int? { playlist.indices.contains(index) ? playlist[index] : nil }
@@ -172,9 +185,62 @@ final class Rehearsal: ObservableObject {
 
     // MARK: - How I sound
 
+    private var listensForTone: Bool { tone != nil && (options.givesFeedback || !reactions.isEmpty || showsTone) }
+
+    private func listenForTone() {
+        if listener.keepsTakes != listensForTone { listener.keepsTakes = listensForTone }
+        if listensForTone { tone?.warmUp() }
+    }
+
+    /// Shows how I sound while I speak. `client` may have been installed since I began.
+    func showTone(_ shows: Bool, with client: ToneClient?) {
+        if tone == nil { tone = client }
+        showsTone = shows && tone != nil
+        listenForTone()
+        if phase == .mine { watchTone() }
+    }
+
+    /// Follows my line as I say it.
+    private func watchTone() {
+        toneWatch?.cancel()
+        toneWatch = nil
+        meter.clear()
+        guard showsTone, microphoneReady else { return }
+        toneWatch = Task { [weak self] in
+            var beats = 0, isBusy = false
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(ToneMeter.beat))
+                guard !Task.isCancelled, let self else { return }
+                self.meter.add(level: self.level)
+                beats += 1
+                guard beats % 6 == 0, !isBusy, let tone = self.tone, let file = self.recentSpeech() else { continue }
+                isBusy = true
+                let current = self.turn
+                tone.listen(to: file) { [weak self] heard in
+                    try? FileManager.default.removeItem(at: file)
+                    DispatchQueue.main.async {
+                        isBusy = false
+                        guard let self, let heard, current == self.turn, self.phase == .mine else { return }
+                        self.meter.add(heard)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The last few seconds as a file, unless I have stopped speaking.
+    private func recentSpeech() -> URL? {
+        let (samples, rate) = listener.recentTake(seconds: LiveTone.window)
+        guard let (speech, _) = TakeSound.measure(samples, rate: rate, words: 1),
+              Double(speech.count) > rate * 0.6, Double(samples.count - speech.upperBound) < rate * 0.6 else { return nil }
+        let file = folder.appendingPathComponent("live-\(UUID().uuidString).wav")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return (try? TakeSound.wav(samples[speech], rate: rate).write(to: file)) == nil ? nil : file
+    }
+
     /// Keeps what I just said, if I said most of my line. Call before moving on.
     private func keepTake() -> (id: Int, take: Take)? {
-        guard tone != nil, phase == .mine, let i = currentElement, matcher.words.count > 0,
+        guard listensForTone, phase == .mine, let i = currentElement, matcher.words.count > 0,
               heard.heard.count * 2 >= matcher.words.count else { return nil }
         let (samples, rate) = listener.currentTake()
         guard let (speech, sound) = TakeSound.measure(samples, rate: rate, words: heard.heard.count) else { return nil }
@@ -184,6 +250,7 @@ final class Rehearsal: ObservableObject {
         guard (try? TakeSound.wav(samples[speech], rate: rate).write(to: file)) != nil else { return nil }
         let take = Take(recording: file, sound: sound)
         takes[id] = take
+        lastTake = id
         return (id, take)
     }
 
@@ -223,6 +290,8 @@ final class Rehearsal: ObservableObject {
         advanceTimer?.cancel()
         advanceTimer = nil
         stopWatching()
+        toneWatch?.cancel()
+        toneWatch = nil
         cue = nil
         speaker.stop()
         listener.endListening()
@@ -280,6 +349,7 @@ final class Rehearsal: ObservableObject {
 
     /// Starts listening shortly before the partner finishes, if I'm next.
     private func watchForCutIn(cue: String) {
+        stopWatching()
         guard let window = options.cutInWindow, microphoneReady, playlist.indices.contains(index + 1) else { return }
         let next = scene.elements[playlist[index + 1]]
         guard next.speaker == me else { return }
@@ -314,6 +384,8 @@ final class Rehearsal: ObservableObject {
         transcript = ""
         index += 1
         phase = .mine
+        lastTake = nil
+        watchTone()
         hear(said)
     }
 
@@ -322,6 +394,8 @@ final class Rehearsal: ObservableObject {
         matcher = LineMatcher(line: element.spoken)
         guard microphoneReady else { return }
         listener.beginListening(hints: hints)
+        lastTake = nil
+        watchTone()
     }
 
     private var hints: [String] {
@@ -364,6 +438,35 @@ final class Rehearsal: ObservableObject {
     func back() {
         guard phase != .starting else { return }
         play(max(0, (phase == .finished ? playlist.count : index) - 1))
+    }
+
+    func hideMyLines(_ hides: Bool) {
+        options.hideMyLines = hides
+        revealed = false
+    }
+
+    /// Adds or leaves out the stage directions, from wherever the scene is.
+    func readDirections(_ reads: Bool) {
+        guard !options.cuesOnly, reads != options.readDirections else { return }
+        let current = currentElement
+        options.readDirections = reads
+        playlist = Self.playlist(of: scene, for: me, options)
+        guard let current else { return }
+        index = playlist.firstIndex { $0 >= current } ?? playlist.count
+        if index == playlist.count, phase != .partner { index = max(0, index - 1) }
+        guard phase == .partner else { return }
+        if currentElement != current {
+            // That was a direction being read.
+            play(index)
+        } else if scene.elements[current].speaker != me {
+            // What follows this line may have changed, and with it my cue.
+            if cue != nil {
+                cue = nil
+                listener.endListening()
+            }
+            watchForCutIn(cue: scene.elements[current].spoken)
+        }
+        if phase != .finished { prepareVoices(from: index) }
     }
 
     /// Hear the line before mine again.

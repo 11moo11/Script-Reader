@@ -14,6 +14,7 @@ struct RehearsalView: View {
     @State private var overControls = false
     @State private var hideTask: Task<Void, Never>?
     @State private var showsReview = false
+    @State private var offersListener = false
 
     private var hasReview: Bool { rehearsal.options.givesFeedback && !rehearsal.takes.isEmpty }
 
@@ -35,16 +36,21 @@ struct RehearsalView: View {
             .onDisappear { hideTask?.cancel() }
             .onChange(of: rehearsal.phase) { if rehearsal.phase == .finished, hasReview { showsReview = true } }
             .sheet(isPresented: $showsReview) {
-                ReviewView(rehearsal: rehearsal, aims: model.aims(in: rehearsal.scene)).environment(\.colorScheme, .dark)
+                ReviewView(rehearsal: rehearsal).environment(\.colorScheme, .dark)
             }
     }
 
     /// Lines dissolve before they reach the title and the buttons.
     private var edgeFade: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [.clear, .clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 130)
-            Color.black
-            LinearGradient(colors: [.black, .clear, .clear], startPoint: .top, endPoint: .bottom).frame(height: 210)
+        // Takes whatever room there is; a stack alone would spill over in a small window.
+        GeometryReader { _ in
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 130)
+                Color.black
+                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .clear, location: rehearsal.showsTone ? 0.22 : 0.45)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: rehearsal.showsTone ? 300 : 235)
+            }
         }
     }
 
@@ -97,9 +103,16 @@ struct RehearsalView: View {
             .task(id: rehearsal.index) {
                 scroll(proxy)
                 // Skipping quickly interrupts one scroll with the next, which
-                // can stop short. Settle on the line once the skipping ends.
+                // can stop short. Settle on the line once the skipping ends,
+                // at once, in case it was the animation that got stuck.
                 try? await Task.sleep(for: .seconds(0.7))
-                if !Task.isCancelled { scroll(proxy) }
+                if !Task.isCancelled { scroll(proxy, animated: false) }
+            }
+            .background {
+                // Stay on the line when the window or the tone panel changes the room there is.
+                GeometryReader { room in
+                    Color.clear.onChange(of: room.size) { DispatchQueue.main.async { scroll(proxy, animated: false) } }
+                }
             }
             .onChange(of: rehearsal.heard.heard.count) { _, _ in
                 // Follow along inside a speech too long to fit the window.
@@ -141,18 +154,18 @@ struct RehearsalView: View {
     private var header: some View {
         VStack(spacing: 8) {
             HStack {
-                Button { model.endRehearsal() } label: { Image(systemName: "chevron.down") }
-                    .buttonStyle(RoundButton(size: 32))
+                Button { model.endRehearsal() } label: { Label("Back", systemImage: "chevron.left").contentShape(Rectangle()) }
+                    .buttonStyle(.borderless)
                     .keyboardShortcut(.cancelAction)
                     .help("Leave the rehearsal (Esc)")
-                    .accessibilityLabel("Leave the rehearsal")
+                    .frame(width: 80, alignment: .leading)
                 Spacer()
                 VStack(spacing: 1) {
                     Text(rehearsal.scene.title).font(.headline)
                     Text("You are \(rehearsal.me)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Color.clear.frame(width: 32, height: 32)
+                Color.clear.frame(width: 80, height: 1)
             }
             .opacity(showControls ? 1 : 0)
             if let problem = rehearsal.problem {
@@ -171,25 +184,64 @@ struct RehearsalView: View {
     private var footer: some View {
         VStack(spacing: 14) {
             status.frame(height: 30)
-            HStack(spacing: 18) {
-                control("Restart", "arrow.counterclockwise") { rehearsal.restart() }
-                control("Repeat the cue (R)", "repeat.1", key: "r") { rehearsal.repeatCue() }
-                control("Back (←)", "backward.fill", key: .leftArrow) { rehearsal.back() }
-                control(rehearsal.phase == .paused ? "Resume (P)" : "Pause (P)",
-                        rehearsal.phase == .paused ? "play.fill" : "pause.fill",
-                        key: "p", size: 54) { rehearsal.togglePause() }
-                control("Next line (Space)", "forward.fill", key: .space) { rehearsal.next() }
-                control("Line! Hear your line (L)", "text.bubble.fill", key: "l") { rehearsal.prompt() }
-                    .disabled(rehearsal.phase != .mine)
-                // Balances Restart, so that Pause stays in the middle.
-                Color.clear.frame(width: 38, height: 38)
+            if rehearsal.showsTone { ToneMeterView(rehearsal: rehearsal, meter: rehearsal.meter) }
+            // Equal sides keep Pause in the middle.
+            HStack(alignment: .top, spacing: 0) {
+                HStack(alignment: .top, spacing: 4) {
+                    control("Start Over", "arrow.counterclockwise", "Go back to the first line") { rehearsal.restart() }
+                    control("Repeat Cue", "ear.fill", "Hear the line before yours again (R)", key: "r") { rehearsal.repeatCue() }
+                    control("Hear My Line", "speaker.wave.2.fill", "Line! Hear and see your line (L)", key: "l") { rehearsal.prompt() }
+                        .disabled(rehearsal.phase != .mine)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .top, spacing: 4) {
+                    control("Previous", "backward.end.fill", "Go back a line (←)", key: .leftArrow) { rehearsal.back() }
+                    control(rehearsal.phase == .paused ? "Resume" : "Pause",
+                            rehearsal.phase == .paused ? "play.fill" : "pause.fill",
+                            rehearsal.phase == .paused ? "Carry on (P)" : "Pause (P)",
+                            key: "p", isMain: true) { rehearsal.togglePause() }
+                    control("Next", "forward.end.fill", "Skip to the next line (Space)", key: .space) { rehearsal.next() }
+                }
+                HStack(alignment: .top, spacing: 4) {
+                    control("Directions", "figure.walk",
+                            rehearsal.options.cuesOnly ? "My cues only leaves out stage directions" : "Read stage directions aloud (D)",
+                            key: "d", isOn: rehearsal.options.readDirections && !rehearsal.options.cuesOnly) {
+                        model.readDirections = !rehearsal.options.readDirections
+                        rehearsal.readDirections(model.readDirections)
+                    }
+                    .disabled(rehearsal.options.cuesOnly)
+                    control("Hide Lines", "eye.slash.fill", "Hide your lines until you say them (H)",
+                            key: "h", isOn: rehearsal.options.hideMyLines) {
+                        model.hideMyLines = !rehearsal.options.hideMyLines
+                        rehearsal.hideMyLines(model.hideMyLines)
+                    }
+                    control("Tone", "waveform", "Show how you sound while you speak (T)",
+                            key: "t", isOn: rehearsal.showsTone) {
+                        if model.tone == nil { offersListener = true } else { showTone(!rehearsal.showsTone) }
+                    }
+                    .popover(isPresented: $offersListener) { ListenerRow().padding(16).frame(width: 420) }
+                    .onChange(of: model.tone != nil) {
+                        if model.tone != nil, offersListener {
+                            offersListener = false
+                            showTone(true)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            .frame(maxWidth: 860)
+            .padding(.horizontal, 18)
             .opacity(showControls ? 1 : 0)
             .onHover { overControls = $0 }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
-        .padding(.bottom, 20)
+        .padding(.bottom, 14)
+    }
+
+    private func showTone(_ shows: Bool) {
+        model.showsTone = shows
+        withAnimation(.easeOut(duration: 0.2)) { rehearsal.showTone(shows, with: model.tone) }
     }
 
     @ViewBuilder private var status: some View {
@@ -227,13 +279,14 @@ struct RehearsalView: View {
             .background(.black.opacity(0.4), in: Capsule())
     }
 
+    /// A button with its name below. `isOn` makes it a switch.
     @ViewBuilder
-    private func control(_ name: String, _ symbol: String, key: KeyEquivalent? = nil, size: CGFloat = 38,
-                         action: @escaping () -> Void) -> some View {
-        let button = Button(action: action) { Image(systemName: symbol) }
-            .buttonStyle(RoundButton(size: size, filled: size > 50))
-            .help(name)
-            .accessibilityLabel(name)
+    private func control(_ name: String, _ symbol: String, _ help: String, key: KeyEquivalent? = nil,
+                         isMain: Bool = false, isOn: Bool? = nil, action: @escaping () -> Void) -> some View {
+        let button = Button(action: action) { Label(name, systemImage: symbol) }
+            .buttonStyle(RoundButton(isMain: isMain, isOn: isOn == true, fill: theme.fill))
+            .help(help)
+            .accessibilityAddTraits(isOn == true ? .isSelected : [])
         if let key { button.keyboardShortcut(key, modifiers: []) } else { button }
     }
 }
@@ -362,16 +415,29 @@ struct DarkTitleBar: NSViewRepresentable {
 
 private struct RoundButton: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
-    var size: CGFloat
-    var filled = false
+    let isMain: Bool
+    let isOn: Bool
+    let fill: Color
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: size * 0.4, weight: .semibold))
-            .foregroundStyle(filled ? .black : .white)
-            .frame(width: size, height: size)
-            .background(filled ? Color.white : Color.white.opacity(0.14), in: Circle())
-            .contentShape(Circle())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.35)
+        let size: CGFloat = isMain ? 54 : 40
+        VStack(spacing: 5) {
+            configuration.label
+                .labelStyle(.iconOnly)
+                .font(.system(size: size * 0.4, weight: .semibold))
+                .frame(width: size, height: size)
+                .background(isMain || isOn ? fill : .white.opacity(0.14), in: Circle())
+                .overlay { if isMain || isOn { Circle().strokeBorder(.white.opacity(0.35)) } }
+                .frame(height: 54)
+            configuration.label
+                .labelStyle(.titleOnly)
+                .font(.caption.weight(isOn ? .semibold : .regular))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .foregroundStyle(.white)
+        .frame(width: 78)
+        .contentShape(Rectangle())
+        .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.35)
     }
 }

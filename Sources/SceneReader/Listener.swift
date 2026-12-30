@@ -18,7 +18,14 @@ final class Listener {
     private var take: [Float] = []  // guarded by lock
     private var takeRate = 0.0  // guarded by lock
     private var isTaking = false  // guarded by lock
-    var keepsTakes = false
+    var keepsTakes = false {
+        didSet {
+            // Also from the middle of a line.
+            lock.lock()
+            isTaking = keepsTakes && listening
+            lock.unlock()
+        }
+    }
     private var task: SFSpeechRecognitionTask?
     private var accumulator = TranscriptAccumulator()
     private var generation = 0
@@ -137,6 +144,14 @@ final class Listener {
         lock.lock()
         defer { lock.unlock() }
         return (take, takeRate)
+    }
+
+    /// The last moments of that. A copy, so that the audio thread never has to
+    /// make one of the whole take.
+    func recentTake(seconds: Double) -> (samples: [Float], rate: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (Array(take.suffix(Int(takeRate * seconds))), takeRate)
     }
 
     /// Forgets all but the last moments, when a partner was speaking before me.

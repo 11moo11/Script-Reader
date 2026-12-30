@@ -22,6 +22,23 @@ final class ToneTests: XCTestCase {
         XCTAssertNil(HeardTone(scores: [.sad: 0.4, .angry: 0.3]).feeling)
     }
 
+    func testLiveToneSettles() {
+        var live = LiveTone()
+        XCTAssertEqual(live.words, "Listening…")
+        live.add(HeardTone(scores: [.neutral: 1]))
+        XCTAssertEqual(live.words, "Even")
+        // One stray reading is only a hint, and a lasting one is a feeling.
+        live.add(HeardTone(scores: [.sad: 0.9, .neutral: 0.1]))
+        XCTAssertEqual(live.words, "Slightly sad")
+        live.add(HeardTone(scores: [.sad: 0.9, .neutral: 0.1]))
+        XCTAssertEqual(live.words, "Sad")
+        XCTAssertEqual(live.feeling, .sad)
+        // Mostly "unknown" and "other".
+        for _ in 0..<4 { live.add(HeardTone(scores: [.sad: 0.05, .neutral: 0.1])) }
+        XCTAssertEqual(live.words, "Hard to read")
+        XCTAssertNil(live.feeling)
+    }
+
     func testLoudnessAndPaceAreRelative() {
         XCTAssertEqual(review("whispering", .neutral, level: -36).verdict, .match)
         XCTAssertEqual(review("whispering", .neutral).verdict, .different)
