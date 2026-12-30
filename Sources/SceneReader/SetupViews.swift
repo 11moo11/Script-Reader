@@ -11,14 +11,18 @@ struct ContentView: View {
                 OnboardingView()
             } else if let rehearsal = model.rehearsal {
                 RehearsalView(rehearsal: rehearsal, backdrop: model.backdrop)
+            } else if let stage = model.stage {
+                StageView(stage: stage)
             } else if let script = model.script {
                 SetupView(script: script)
             } else {
                 LibraryView()
             }
         }
+        // Shared, so that it stays put when one of them follows the other.
+        .background { if model.rehearsal != nil || model.stage != nil { DarkTitleBar() } }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard model.onboarded, model.rehearsal == nil, let provider = providers.first else { return false }
+            guard model.onboarded, model.rehearsal == nil, model.stage == nil, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url, ["pdf", "txt"].contains(url.pathExtension.lowercased()) else { return }
                 Task { @MainActor in model.open(url) }

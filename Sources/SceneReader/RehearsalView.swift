@@ -26,7 +26,6 @@ struct RehearsalView: View {
             .safeAreaInset(edge: .top, spacing: 0) { header }
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
             .background { Backdrop(image: backdrop).ignoresSafeArea() }
-            .background(DarkTitleBar())
             .environment(\.colorScheme, .dark)
             .onContinuousHover { phase in
                 if case .active = phase { revealControls() }
@@ -330,7 +329,7 @@ private struct Backdrop: View {
 }
 
 /// Lets the backdrop run under the title bar for as long as it is on screen.
-private struct DarkTitleBar: NSViewRepresentable {
+struct DarkTitleBar: NSViewRepresentable {
     final class Probe: NSView {
         private weak var styled: NSWindow?
 

@@ -121,17 +121,13 @@ struct PartView: View {
             if mine > 0, let recorded = model.recorded {
                 if recorded.done == recorded.of {
                     Label("Part recorded", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
-                } else if model.isRecording {
-                    ProgressView(value: Double(recorded.done), total: Double(recorded.of)).frame(width: 90)
-                    Text("\(recorded.done) of \(recorded.of) lines").monospacedDigit().foregroundStyle(.secondary)
-                    Button("Stop") { model.stopRecording() }
                 } else {
                     Button("Record Part First") { model.recordScene() }
                         .controlSize(.large)
-                        .help("Records your partners' lines now, so there are no waits while you rehearse. \(recorded.done) of \(recorded.of) are done.")
+                        .help("Records everything now, including replies that depend on how you say your lines. \(recorded.done) of \(recorded.of) are done.")
                 }
             }
-            Button("Start Rehearsal") { model.startRehearsal() }
+            Button("Start Rehearsal") { model.prepareRehearsal() }
                 .keyboardShortcut(.defaultAction)
                 .controlSize(.large)
                 .disabled(mine == 0)

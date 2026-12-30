@@ -49,7 +49,8 @@ final class AppModel: ObservableObject {
     @Published var voices: [Voice] = []
     /// Lines of the chosen scene recorded so far, for engines that need time.
     @Published private(set) var recorded: (done: Int, of: Int)?
-    @Published private(set) var isRecording = false
+    /// While lines are being recorded, which fills the window.
+    @Published private(set) var stage: StageSetting?
     private var recordingWatch: Task<Void, Never>?
 
     @AppStorage("voiceEngine") var engine = VoiceEngine.kokoro { didSet { refreshVoices() } }
@@ -381,16 +382,21 @@ final class AppModel: ObservableObject {
                              rate: rate, note: notes(for: scene)[element.id])
     }
 
-    /// Everything my partners say in the chosen scene.
-    private func sceneRequests() -> [[SpeechRequest]] {
+    /// Everything my partners say in the chosen scene. Only what the rehearsal
+    /// can't do without, if `needed`: no replies that depend on how I sound.
+    private func sceneRequests(needed: Bool = false) -> [[SpeechRequest]] {
         guard takesDirection, let scene = chosenScene, let me = settings.myCharacter else { return [] }
         let assigned = voiceAssignments(in: scene), notes = notes(for: scene), reactions = reactions(in: scene)
+        let lines = scene.elements.filter { $0.kind == .dialogue }
+        let cues = Set(zip(lines, lines.dropFirst()).filter { $1.speaker == me }.map { $0.0.id })
         let usual: [[SpeechRequest]] = scene.elements.compactMap { element in
+            if needed, mode == .cuesOnly, !cues.contains(element.id) { return nil }
             guard element.kind == .dialogue ? element.speaker != me : readDirections && mode == .fullScene,
                   let voice = assigned[element.speaker ?? ""]?.voice, voice.hasPrefix(NaturalVoices.prefix)
             else { return nil }
             return NaturalVoices.requests(for: say(element.spoken), voice: voice, rate: rate, note: notes[element.id])
         }
+        if needed { return usual }
         return usual + scene.elements.flatMap { element -> [[SpeechRequest]] in
             guard let others = reactions[element.id], let voice = assigned[element.speaker ?? ""]?.voice,
                   voice.hasPrefix(NaturalVoices.prefix) else { return [] }
@@ -410,31 +416,41 @@ final class AppModel: ObservableObject {
     }
 
     /// Records the scene now, so that nothing has to wait during rehearsal.
-    func recordScene() {
-        NaturalVoices.client?.prefetch(sceneRequests().flatMap { $0 })
-        isRecording = true
+    func recordScene() { setStage(for: sceneRequests(), thenStarts: false) }
+
+    private func setStage(for lines: [[SpeechRequest]], thenStarts: Bool) {
+        guard let client = NaturalVoices.client, let scene = chosenScene, !lines.isEmpty else { return }
+        previewSpeaker.stop()
+        client.prefetch(lines.flatMap { $0 })
+        func recordedLines() -> Int { lines.filter { client.missing($0) == 0 }.count }
+        let before = recordedLines()
+        stage = StageSetting(partners: scene.speakersInOrder.filter { $0 != settings.myCharacter },
+                             startsRehearsal: thenStarts, before: before, done: before, of: lines.count)
         recordingWatch?.cancel()
         recordingWatch = Task { [weak self] in
-            var last = -1, still = 0
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(0.5))
                 guard !Task.isCancelled, let self else { return }
-                self.countRecorded()
-                guard let now = self.recorded, now.done < now.of else { break }
-                // Give up if a line can't be recorded.
-                still = now.done == last ? still + 1 : 0
-                last = now.done
-                if still > 120 { break }
+                // Asked first: a line that finishes in between is then counted.
+                let isBusy = client.isBusy
+                let done = recordedLines()
+                if self.stage?.done != done { self.stage?.done = done }
+                // With nothing left to do, a missing line is one that failed.
+                if done == lines.count || !isBusy { break }
             }
-            if !Task.isCancelled { self?.isRecording = false }
+            guard !Task.isCancelled, let self else { return }
+            self.stage?.isReady = true
+            try? await Task.sleep(for: .seconds(StageSetting.curtainCall))
+            guard !Task.isCancelled else { return }
+            if thenStarts { self.startRehearsal() } else { self.stage = nil }
         }
     }
 
     func stopRecording() {
         recordingWatch?.cancel()
         recordingWatch = nil
-        guard isRecording else { return }
-        isRecording = false
+        guard stage != nil else { return }
+        stage = nil
         NaturalVoices.client?.prefetch([])
     }
 
@@ -444,6 +460,13 @@ final class AppModel: ObservableObject {
         let assigned = voiceAssignments(in: scene)[name]
         previewSpeaker.speak(say(String((line ?? "Hello, I'm \(name).").prefix(140))),
                              voice: assigned?.voice, pitch: assigned?.pitch ?? 1, rate: rate)
+    }
+
+    /// Starts once my partners' lines are recorded, setting the stage meanwhile.
+    func prepareRehearsal() {
+        let lines = sceneRequests(needed: true)
+        guard let client = NaturalVoices.client, lines.contains(where: { client.missing($0) > 0 }) else { return startRehearsal() }
+        setStage(for: lines, thenStarts: true)
     }
 
     func startRehearsal(from index: Int = 0) {

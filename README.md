@@ -80,8 +80,9 @@ repeats start at once.
 Qwen and Ming take direction. Notes such as "(near weeping with hurt anger)" come
 from the script, and a feeling carries on through a character's next few lines.
 **Delivery Notes…** shows the note for every line, where you can change it and hear
-the result. These engines need a moment per line, so press **Record Part First**
-to have the whole part ready before you start.
+the result. These engines need a moment per line, so **Start Rehearsal** sets the stage first: it
+records whatever your partners need, then begins. **Start Now** skips the wait.
+**Record Part First** records everything ahead without starting.
 
 ### Marking up the script
 

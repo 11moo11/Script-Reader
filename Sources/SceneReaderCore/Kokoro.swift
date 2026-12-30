@@ -161,6 +161,9 @@ public final class VoiceClient {
         }
     }
 
+    /// Whether anything is being generated or waiting for it.
+    public var isBusy: Bool { queue.sync { active != nil || !pending.isEmpty } }
+
     /// How many of these have yet to be generated.
     public func missing(_ requests: [SpeechRequest]) -> Int {
         requests.filter { !FileManager.default.fileExists(atPath: file(for: $0).path) }.count
