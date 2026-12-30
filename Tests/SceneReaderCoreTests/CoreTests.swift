@@ -182,6 +182,33 @@ final class MatcherTests: XCTestCase {
         XCTAssertNotNil(short.quietNeeded(short.match("hey"), threshold: 0.7))
     }
 
+    func testCuttingIn() {
+        let mine = LineMatcher(line: "I told you to wait here!")
+        let cue = "I told them that you would never come back again"
+        XCTAssertNil(mine.entrance(in: "", over: cue))
+        // The partner's voice through the speakers, even where the lines agree.
+        XCTAssertNil(mine.entrance(in: "I told them that you would never", over: cue))
+        XCTAssertNil(mine.entrance(in: "uh hmm", over: cue))
+        XCTAssertEqual(mine.entrance(in: "I told you to", over: cue), "I told you to")
+        XCTAssertEqual(mine.entrance(in: "would never I told you to wait", over: cue), "I told you to wait")
+        // The first word went unheard.
+        XCTAssertEqual(mine.entrance(in: "never told you", over: cue), "told you")
+    }
+
+    func testCuttingInWithOneWord() {
+        let mine = LineMatcher(line: "No!")
+        XCTAssertEqual(mine.entrance(in: "no", over: "You will do as I say"), "no")
+        XCTAssertNil(mine.entrance(in: "say no", over: "Don't you dare say no to me"))
+    }
+
+    func testCueIsRemovedFromWhatWasHeard() {
+        let mine = LineMatcher(line: "Never.")
+        XCTAssertEqual(mine.removing(cue: "Will you go home?", from: "you go home"), "")
+        XCTAssertEqual(mine.removing(cue: "Will you go home?", from: "go home never"), "never")
+        XCTAssertTrue(LineMatcher.isEcho("will you go", of: "Will you go home?"))
+        XCTAssertFalse(LineMatcher.isEcho("never", of: "Will you go home?"))
+    }
+
     func testAccumulatorSurvivesRecognizerRestart() {
         var a = TranscriptAccumulator()
         a.update("to be or not")

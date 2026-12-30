@@ -46,7 +46,9 @@ microphone in System Settings → Sound → Input, or partner voices will sound 
 
 Click any line to jump to it. Move the mouse to see the buttons; they fade away
 while you work. **My cues only** plays just the line before each
-of yours. **Hide my lines** blanks your words until you say them.
+of yours. **Let me cut in** listens during the last few seconds of a
+partner's line: start yours, and they stop talking. It works best with
+headphones. **Hide my lines** blanks your words until you say them.
 
 ## Natural voices
 

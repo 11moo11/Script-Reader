@@ -109,6 +109,8 @@ struct RehearsalView: View {
         if position == rehearsal.index { return .current }
         // Keep the cue readable while it's my turn to answer it.
         if position == rehearsal.index - 1, rehearsal.phase == .mine { return .cue }
+        // My line brightens when I may cut in with it.
+        if position == rehearsal.index + 1, rehearsal.canCutIn { return .cue }
         return position < rehearsal.index ? .past : .upcoming
     }
 

@@ -9,6 +9,7 @@ final class Rehearsal: ObservableObject {
         var cuesOnly: Bool
         var readDirections: Bool
         var hideMyLines: Bool
+        var cutIn: Bool
         var strictness: Double
         var rate: Double
     }
@@ -22,6 +23,8 @@ final class Rehearsal: ObservableObject {
     @Published private(set) var level: Float = 0
     @Published private(set) var problem: String?
     @Published private(set) var revealed = false
+    /// The partner has nearly finished and I may start my line.
+    @Published private(set) var canCutIn = false
 
     let scene: ScriptScene
     let me: String
@@ -37,6 +40,14 @@ final class Rehearsal: ObservableObject {
     /// Changes whenever the current line changes, to ignore late callbacks.
     private var turn = 0
     private var advanceTimer: DispatchWorkItem?
+
+    /// How long before the end of a partner's line I can cut in, in seconds.
+    private static let cutInWindow = 3.0
+    private var cutInWatch: Task<Void, Never>?
+    /// The partner's line, when listening began while it was being spoken.
+    private var cue: String?
+    /// The microphone last heard the partner, so I'm not wearing headphones.
+    private var hearsPartner = false
 
     init(scene: ScriptScene, me: String, voices: [String: (voice: String, pitch: Float)], options: Options) {
         self.scene = scene
@@ -118,6 +129,8 @@ final class Rehearsal: ObservableObject {
         turn += 1
         advanceTimer?.cancel()
         advanceTimer = nil
+        stopWatching()
+        cue = nil
         speaker.stop()
         listener.endListening()
         level = 0
@@ -145,24 +158,76 @@ final class Rehearsal: ObservableObject {
                           rate: options.rate) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, current == self.turn else { return }
-                    self.play(self.index + 1)
+                    // If I may already be speaking, keep listening without a
+                    // break. Otherwise start afresh, clear of the partner's voice.
+                    if self.cue != nil, !self.hearsPartner { self.takeOver() } else { self.play(self.index + 1) }
                 }
             }
+            watchForCutIn(cue: element.spoken)
         }
+    }
+
+    // MARK: - Cutting in
+
+    /// Starts listening shortly before the partner finishes, if I'm next.
+    private func watchForCutIn(cue: String) {
+        guard options.cutIn, microphoneReady, playlist.indices.contains(index + 1) else { return }
+        let next = scene.elements[playlist[index + 1]]
+        guard next.speaker == me else { return }
+        cutInWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(0.05))
+                guard !Task.isCancelled, let self else { return }
+                guard let left = self.speaker.remainingTime, left <= Self.cutInWindow else { continue }
+                self.matcher = LineMatcher(line: next.spoken)
+                self.cue = cue
+                self.canCutIn = true
+                self.listener.beginListening(hints: self.hints)
+                return
+            }
+        }
+    }
+
+    private func stopWatching() {
+        cutInWatch?.cancel()
+        cutInWatch = nil
+        canCutIn = false
+    }
+
+    /// My line begins now, with whatever I have already said of it.
+    private func takeOver() {
+        turn += 1
+        stopWatching()
+        speaker.stop()
+        let said = transcript
+        transcript = ""
+        index += 1
+        phase = .mine
+        hear(said)
     }
 
     private func listen(to element: ScriptElement) {
         phase = .mine
         matcher = LineMatcher(line: element.spoken)
         guard microphoneReady else { return }
-        let hints = matcher.words
-            .map { $0.trimmingCharacters(in: .punctuationCharacters) }
-            .filter { $0.count > 3 }
-        listener.beginListening(hints: Array(hints.prefix(100)))
+        listener.beginListening(hints: hints)
+    }
+
+    private var hints: [String] {
+        Array(matcher.words.map { $0.trimmingCharacters(in: .punctuationCharacters) }
+            .filter { $0.count > 3 }.prefix(100))
     }
 
     private func hear(_ text: String) {
-        guard phase == .mine, text != transcript else { return }
+        if phase == .partner, let cue {
+            transcript = text
+            hearsPartner = LineMatcher.isEcho(text, of: cue)
+            if matcher.entrance(in: text, over: cue) != nil { takeOver() }
+            return
+        }
+        guard phase == .mine else { return }
+        let text = cue.map { matcher.removing(cue: $0, from: text) } ?? text
+        guard text != transcript else { return }
         transcript = text
         heard = matcher.match(text)
         advanceTimer?.cancel()

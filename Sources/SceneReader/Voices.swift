@@ -133,6 +133,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     private var player: AVAudioPlayer?
     private var remaining: [SpeechRequest] = []
     private var completion: (() -> Void)?
+    private var playing: SpeechRequest?
+    /// Where the system voice has got to.
+    private var spokenTo = 0
     /// Changes on every stop, to ignore audio that arrives too late.
     private var turn = 0
 
@@ -164,11 +167,26 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         synthesizer.stopSpeaking(at: .immediate)
     }
 
+    /// Roughly how many seconds of the current speech are left, once it has started.
+    var remainingTime: TimeInterval? {
+        if let player, let playing, player.duration > 0 {
+            let pace = player.duration / Double(max(1, playing.text.count))
+            return max(0, player.duration - player.currentTime)
+                + pace * Double(remaining.reduce(0) { $0 + $1.text.count })
+        }
+        if let current, spokenTo > 0 {
+            let speed = Double(current.rate / AVSpeechUtteranceDefaultSpeechRate)
+            return Double(current.speechString.utf16.count - spokenTo) * 0.065 / max(0.1, speed)
+        }
+        return nil
+    }
+
     private func speakWithSystem(_ text: String, voice: String?, pitch: Float, rate: Double) {
         let utterance = AVSpeechUtterance(string: text)
         if let voice { utterance.voice = AVSpeechSynthesisVoice(identifier: voice) }
         utterance.pitchMultiplier = pitch
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * Float(rate)
+        spokenTo = 0
         current = utterance
         synthesizer.speak(utterance)
     }
@@ -187,6 +205,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
                     let player = try AVAudioPlayer(contentsOf: result.get())
                     player.delegate = self
                     self.player = player
+                    self.playing = request
                     guard player.play() else { throw KokoroError(message: "The audio wouldn't play.") }
                     // Get the next sentence ready while this one plays.
                     if let next = self.remaining.first { client.synthesize(next) { _ in } }
@@ -206,6 +225,14 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         current = nil
         completion = nil
         done?()
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange,
+                           utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, utterance === self.current else { return }
+            self.spokenTo = NSMaxRange(range)
+        }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {

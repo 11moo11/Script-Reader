@@ -160,6 +160,59 @@ public struct LineMatcher {
             spokeAnything: true)
     }
 
+    // MARK: - Cutting in
+
+    /// What the actor has said of this line while `cue` was still being
+    /// spoken, or nil if they haven't started. The microphone may also pick up
+    /// the cue itself, so only the opening words of this line count, and only
+    /// where the cue doesn't contain them too.
+    public func entrance(in transcript: String, over cue: String) -> String? {
+        let words = transcript.split(whereSeparator: \.isWhitespace).map(String.init)
+        var said: [(token: String, word: Int)] = []
+        for (i, word) in words.enumerated() { said += Self.tokenize(word).map { ($0, i) } }
+        let cueTokens = Self.tokenize(cue)
+        guard !tokens.isEmpty else { return nil }
+
+        /// Length of the run of `list` from `at` that follows the line from `from`.
+        func run(_ list: [String], _ at: Int, from: Int) -> Int {
+            var n = 0
+            while at + n < list.count, from + n < tokens.count,
+                  Self.similarity(tokens[from + n], list[at + n]) >= 0.8 { n += 1 }
+            return n
+        }
+        let heard = said.map(\.token)
+        for from in 0..<min(2, tokens.count) {  // the first word is easily missed
+            let inCue = cueTokens.indices.map { run(cueTokens, $0, from: from) }.max() ?? 0
+            // Two words, or more if the cue has the same ones. A line of one
+            // word has only that to go by.
+            let needed = max(min(2, tokens.count), inCue + 1)
+            guard from == 0 || tokens.count > 2 else { continue }
+            for at in heard.indices where run(heard, at, from: from) >= needed {
+                return words[said[at].word...].joined(separator: " ")
+            }
+        }
+        return nil
+    }
+
+    /// `transcript` without the end of the cue, where the microphone caught it.
+    public func removing(cue: String, from transcript: String) -> String {
+        if let mine = entrance(in: transcript, over: cue) { return mine }
+        let cueTokens = Set(Self.tokenize(cue))
+        return transcript.split(whereSeparator: \.isWhitespace).drop { word in
+            let t = Self.tokenize(String(word))
+            return t.allSatisfy(cueTokens.contains) && t.first != tokens.first
+        }.joined(separator: " ")
+    }
+
+    /// Whether `transcript` contains some of the cue: the partner's voice is
+    /// reaching the microphone.
+    public static func isEcho(_ transcript: String, of cue: String) -> Bool {
+        let said = tokenize(transcript), cue = tokenize(cue)
+        guard said.count > 1, cue.count > 1 else { return !said.isEmpty && said == cue }
+        let pairs = Set(zip(cue, cue.dropFirst()).map { $0 + " " + $1 })
+        return zip(said, said.dropFirst()).contains { pairs.contains($0 + " " + $1) }
+    }
+
     /// How long the actor must be quiet before moving on, or nil to keep waiting.
     /// `threshold` is the share of words that must be heard.
     public func quietNeeded(_ r: Result, threshold: Double) -> TimeInterval? {

@@ -156,6 +156,7 @@ struct SetupView: View {
                     .pickerStyle(.segmented)
                     .frame(maxWidth: 320)
                     Toggle("Hide my lines until I say them", isOn: $model.hideMyLines)
+                    Toggle("Let me cut in near the end of my partner's line", isOn: $model.cutIn)
                     Toggle("Read stage directions aloud", isOn: $model.readDirections)
                         .disabled(model.mode == .cuesOnly)
                     LabeledContent("How exact I must be") {
