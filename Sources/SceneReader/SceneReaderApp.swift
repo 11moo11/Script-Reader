@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct SceneReaderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
+    @StateObject private var updater = UpdateModel()
 
     var body: some Scene {
         WindowGroup("Scene Reader") {
@@ -27,6 +28,12 @@ struct SceneReaderApp: App {
                     .keyboardShortcut("o")
                     .disabled(model.rehearsal != nil)
             }
+        }
+
+        Settings {
+            SettingsView()
+                .environmentObject(model)
+                .environmentObject(updater)
         }
     }
 }
