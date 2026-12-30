@@ -16,6 +16,8 @@ struct ScriptSettings: Codable {
     var sounds: [String: String]?
     /// What else characters are called: "Josef" for Father.
     var otherNames: [String: [String]]?
+    /// People who are talked about but never speak.
+    var offStage: [String]?
     /// Voices put on for one part only, by scene and character.
     var sceneVoices: [Int: [String: String]]?
     /// What I wrote in the margins.
@@ -285,7 +287,34 @@ final class AppModel: ObservableObject {
     /// The name's pronunciation goes too, unless someone else has the name.
     func removeName(_ name: String, from character: String) {
         settings.otherNames?[character]?.removeAll { $0 == name }
-        if settings.otherNames?.values.contains(where: { $0.contains(name) }) != true { setSound("", for: name) }
+        forgetSound(of: name)
+    }
+
+    private func forgetSound(of name: String) {
+        let inUse = (settings.otherNames ?? [:]).values.contains { $0.contains(name) } || settings.offStage?.contains(name) == true
+        if !inUse { setSound("", for: name) }
+    }
+
+    /// Whether a name already has a field of its own on the Full Production page.
+    func isListed(_ name: String) -> Bool {
+        var listed = settings.offStage ?? []
+        for character in script?.characters ?? [] {
+            listed += Pronunciation.spokenWords(of: character.name) + (settings.otherNames?[character.name] ?? [])
+        }
+        return listed.contains { $0.lowercased() == name.trimmingCharacters(in: .whitespaces).lowercased() }
+    }
+
+    func addOffStage(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !isListed(name) else { return }
+        // Spelled as in the script, so that a sound it already has is kept.
+        let word = names.first { $0.word.lowercased() == name.lowercased() }?.word ?? name.prefix(1).uppercased() + name.dropFirst()
+        settings.offStage = (settings.offStage ?? []) + [word]
+    }
+
+    func removeOffStage(_ name: String) {
+        settings.offStage?.removeAll { $0 == name }
+        forgetSound(of: name)
     }
 
     /// Says a name on its own and in a sentence, in a partner's voice.

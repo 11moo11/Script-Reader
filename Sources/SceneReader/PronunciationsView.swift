@@ -22,7 +22,8 @@ struct PronunciationsView: View {
             Divider()
             List {
                 section("Characters", names.filter(belongs))
-                section("Also said in the play", names.filter { !belongs($0) })
+                section("Off stage", names.filter(isOffStage))
+                section("Also said in the play", names.filter { !belongs($0) && !isOffStage($0) })
             }
             Divider()
             HStack {
@@ -46,6 +47,10 @@ struct PronunciationsView: View {
         let mine = (model.settings.sounds ?? [:]).keys.filter { !found.contains($0.lowercased()) }.sorted()
             .map { ScriptName(word: $0, isCharacter: false, count: 0, scenes: []) }
         return (mine + model.names).filter { search.isEmpty || $0.word.localizedCaseInsensitiveContains(search) }
+    }
+
+    private func isOffStage(_ name: ScriptName) -> Bool {
+        !belongs(name) && model.settings.offStage?.contains(name.word) == true
     }
 
     private func belongs(_ name: ScriptName) -> Bool {

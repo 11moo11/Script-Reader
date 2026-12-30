@@ -29,6 +29,7 @@ struct ProductionView: View {
                 }
                 ForEach(script.characters) { CharacterRow(character: $0, script: script) }
             }
+            OffStageSection(script: script)
             Section("Pronunciations") {
                 LabeledContent("Places and other names said in the play") {
                     Button("All Pronunciations…") { showsSounds = true }
@@ -59,6 +60,64 @@ struct ProductionView: View {
         return [count(script.scenes.count, "part"), count(script.characters.count, "character"),
                 count(lines.count, "line"), minutes > 0 ? "about \(minutes) min of dialogue" : nil]
             .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// People who are talked about but never speak, so that I can say how their
+/// names sound.
+private struct OffStageSection: View {
+    @EnvironmentObject var model: AppModel
+    let script: Script
+    @State private var newName = ""
+
+    private var typed: String { newName.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        Section {
+            ForEach(model.settings.offStage ?? [], id: \.self) { name in
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).font(.headline)
+                        Text(said(name)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text("Sounds like").foregroundStyle(.secondary)
+                        SoundField(word: name, prompt: "As written")
+                        Button { model.removeOffStage(name) } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                            .help("Remove \(name)")
+                            .accessibilityLabel("Remove \(name)")
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            HStack {
+                TextField("Name", text: $newName, prompt: Text("Add a name, spelled as in the script"))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(add)
+                Button("Add", action: add).disabled(typed.isEmpty || model.isListed(typed))
+            }
+            if !typed.isEmpty, model.isListed(typed) {
+                Text("\(typed) is already on this page.").font(.caption).foregroundStyle(.secondary)
+            }
+        } header: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Off Stage")
+                Text("People who are talked about but never speak").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func said(_ name: String) -> String {
+        let lines = Pronunciation.lines(saying: name, in: script)
+        return lines == 0 ? "Not said in the script. Check the spelling." : "Said in \(count(lines, "line"))"
+    }
+
+    private func add() {
+        guard !typed.isEmpty, !model.isListed(typed) else { return }
+        model.addOffStage(typed)
+        newName = ""
     }
 }
 

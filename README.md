@@ -119,6 +119,9 @@ If people in the play call a character something else, such as Josef for Father,
 it under that character in **Full Production**. The app suggests names it notices.
 Notes such as "Josef is resigned" then direct Father.
 
+For someone who is talked about but never speaks, such as Hanus, add the name under
+**Off Stage** in **Full Production**.
+
 **Full Production** has a field under each character's name, and **All
 Pronunciations…** lists every name found in the script. Write how each one
 sounds, such as `RYE-ah` for Raja or `HAH-noosh` for Hanus, and press play to hear

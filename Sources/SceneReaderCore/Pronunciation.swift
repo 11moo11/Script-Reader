@@ -143,6 +143,25 @@ public enum Pronunciation {
         "germany", "russia", "london", "paris",
     ]
 
+    /// How many spoken lines say a name, by the same rules as `apply`.
+    public static func lines(saying name: String, in script: Script) -> Int {
+        let lines = script.scenes.flatMap(\.elements).filter { $0.kind == .dialogue }
+        guard let pattern = pattern(for: [name.lowercased()]) else { return 0 }
+        return lines.filter { line in
+            let text = line.spoken
+            return pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).contains {
+                Range($0.range, in: text).map { text[$0].first?.isUppercase == true } ?? false
+            }
+        }.count
+    }
+
+    /// Finds whole names. Longer ones come first: "Anna Maria" before "Anna".
+    private static func pattern(for names: [String]) -> NSRegularExpression? {
+        let names = names.sorted { ($1.count, $0) < ($0.count, $1) }
+            .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        return try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{M}])(?:\(names))(?![\\p{L}\\p{M}])", options: .caseInsensitive)
+    }
+
     /// `text` as the voices should read it, with each name written the way
     /// it sounds. `sounds` is keyed by the name as it appears in the script.
     public static func apply(_ sounds: [String: String], to text: String) -> String {
@@ -152,12 +171,8 @@ public enum Pronunciation {
             if !sound.isEmpty, !name.isEmpty { respelled[name.lowercased()] = sound }
         }
         guard !respelled.isEmpty else { return text }
-        // All at once, so that one respelling can't change another. Longer
-        // names come first: "Anna Maria" before "Anna".
-        let names = respelled.keys.sorted { ($1.count, $0) < ($0.count, $1) }
-            .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
-        guard let pattern = try? NSRegularExpression(
-            pattern: "(?<![\\p{L}\\p{M}])(?:\(names))(?![\\p{L}\\p{M}])", options: .caseInsensitive) else { return text }
+        // All at once, so that one respelling can't change another.
+        guard let pattern = pattern(for: Array(respelled.keys)) else { return text }
         var result = text
         for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
             guard let range = Range(match.range, in: text), let place = Range(match.range, in: result),

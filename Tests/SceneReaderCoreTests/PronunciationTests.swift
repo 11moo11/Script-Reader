@@ -59,6 +59,16 @@ final class PronunciationTests: XCTestCase {
         XCTAssertEqual(Pronunciation.apply([:], to: "Raja"), "Raja")
     }
 
+    func testCountsLinesThatSayAName() {
+        let script = ScriptParser.parse("""
+        PAVEL: Why Hanus? Hanus wasn't there.
+        FATHER: (looking for Hanus) HANUS's number was called.
+        PAVEL: Will you go? I will.
+        FATHER: Hanuska.
+        """)
+        XCTAssertEqual(["Hanus", "hanus", "Will", "Jan"].map { Pronunciation.lines(saying: $0, in: script) }, [2, 2, 1, 0])
+    }
+
     func testOneRespellingDoesNotChangeAnother() {
         XCTAssertEqual(Pronunciation.apply(["Jan": "Yan", "Yan": "Zhan"], to: "Jan and Yan"), "Yan and Zhan")
     }
