@@ -7,16 +7,18 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if let rehearsal = model.rehearsal {
+            if !model.onboarded {
+                OnboardingView()
+            } else if let rehearsal = model.rehearsal {
                 RehearsalView(rehearsal: rehearsal, backdrop: model.backdrop)
             } else if let script = model.script {
                 SetupView(script: script)
             } else {
-                WelcomeView()
+                LibraryView()
             }
         }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard model.rehearsal == nil, let provider = providers.first else { return false }
+            guard model.onboarded, model.rehearsal == nil, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url, ["pdf", "txt"].contains(url.pathExtension.lowercased()) else { return }
                 Task { @MainActor in model.open(url) }
@@ -41,23 +43,6 @@ struct ContentView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
-    }
-}
-
-struct WelcomeView: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "theatermasks")
-                .font(.system(size: 56))
-                .foregroundStyle(.secondary)
-            Text("Drop your script here").font(.title2)
-            Text("PDF or plain text").foregroundStyle(.secondary)
-            Button("Open Script…") { model.chooseFile() }
-                .controlSize(.large)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -142,8 +127,7 @@ struct SetupView: View {
                 }
                 .frame(maxWidth: 360)
                 Spacer()
-                Button("Other Script…") { model.chooseFile() }
-                Button("Close") { model.close() }
+                Button { model.close() } label: { Label("Productions", systemImage: "square.grid.2x2") }
             }
 
             GroupBox("Voices in \(scene.title)") {

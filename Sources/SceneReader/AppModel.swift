@@ -49,14 +49,50 @@ final class AppModel: ObservableObject {
     @AppStorage("strictness") var strictness = 0.7
     @AppStorage("rate") var rate = 1.0
     @AppStorage("lastScript") private var lastScript = ""
+    @AppStorage("onboarded") private(set) var onboarded = false
+    /// Installed during a rehearsal, to switch to afterwards.
+    private var newEngine: VoiceEngine?
 
     let previewSpeaker = Speaker()
 
     init() {
         refreshVoices()
-        if !lastScript.isEmpty, FileManager.default.fileExists(atPath: lastScript) {
+        if onboarded, !lastScript.isEmpty, FileManager.default.fileExists(atPath: lastScript) {
             open(URL(fileURLWithPath: lastScript))
         }
+    }
+
+    func finishOnboarding() {
+        onboarded = true
+        if !NaturalVoices.isInstalled(engine) { engine = VoiceEngine.best(of: NaturalVoices.installed) }
+    }
+
+    /// Uses a newly installed engine if it is a step up.
+    func voiceInstalled(_ new: VoiceEngine) {
+        guard rehearsal == nil else {
+            newEngine = new
+            return
+        }
+        if !NaturalVoices.isInstalled(engine) || VoiceEngine.best(of: [engine, new]) == new {
+            engine = new
+        } else {
+            refreshVoices()
+        }
+    }
+
+    func removeVoice(_ old: VoiceEngine) async throws {
+        if engine == old {
+            // Lets go of the model before it is deleted.
+            engine = VoiceEngine.best(of: NaturalVoices.installed.filter { $0 != old })
+        }
+        try await Task.detached { try NaturalVoices.delete(old) }.value
+        countRecorded()
+    }
+
+    /// Who I play in a script, if I have opened it before.
+    static func savedCharacter(for url: URL) -> String? {
+        UserDefaults.standard.data(forKey: "settings:" + url.lastPathComponent)
+            .flatMap { try? JSONDecoder().decode(ScriptSettings.self, from: $0) }?.myCharacter
     }
 
     func chooseFile() {
@@ -116,6 +152,8 @@ final class AppModel: ObservableObject {
     }
 
     func close() {
+        previewSpeaker.stop()
+        stopRecording()
         script = nil
         names = []
         backdrop = nil
@@ -285,5 +323,9 @@ final class AppModel: ObservableObject {
         rehearsal?.shutDown()
         rehearsal = nil
         countRecorded()
+        if let new = newEngine {
+            newEngine = nil
+            voiceInstalled(new)
+        }
     }
 }

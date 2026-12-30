@@ -2,14 +2,15 @@ import Foundation
 
 /// What speaks the partners' lines.
 public enum VoiceEngine: String, CaseIterable, Identifiable {
-    case mac, kokoro, qwen, ming
+    /// From the plainest to the most expressive.
+    case mac, kokoro, ming, qwen
     public var id: String { rawValue }
 
     public var name: String {
         switch self {
-        case .mac: return "Mac voices"
-        case .kokoro: return "Kokoro"
-        case .qwen: return "Qwen (most expressive)"
+        case .mac: return "Mac (Built-in)"
+        case .kokoro: return "Kokoro (Fastest)"
+        case .qwen: return "Qwen (Most Expressive)"
         case .ming: return "Ming"
         }
     }
@@ -31,6 +32,29 @@ public enum VoiceEngine: String, CaseIterable, Identifiable {
         case .qwen: return "3.1 GB"
         case .ming: return "3 GB"
         }
+    }
+
+    public var gigabytes: Double {
+        switch self {
+        case .mac: return 0
+        case .kokoro: return 0.45
+        case .ming: return 3
+        case .qwen: return 3.1
+        }
+    }
+
+    /// Qwen and Ming need Apple silicon.
+    public var canRunHere: Bool {
+        #if arch(arm64)
+        return true
+        #else
+        return !takesDirection
+        #endif
+    }
+
+    /// The most expressive of these.
+    public static func best(of engines: [VoiceEngine]) -> VoiceEngine {
+        allCases.last(where: engines.contains) ?? .mac
     }
 
     /// Whether it can be told how to say a line.

@@ -38,6 +38,12 @@ enum NaturalVoices {
 
     static func isInstalled(_ engine: VoiceEngine) -> Bool { engine == .mac || find(engine) != nil }
 
+    static var installed: [VoiceEngine] { VoiceEngine.allCases.filter(isInstalled) }
+
+    static func size(of engine: VoiceEngine) -> Int64? { VoiceStorage.size(of: engine, in: support) }
+
+    static func delete(_ engine: VoiceEngine) throws { try VoiceStorage.remove(engine, in: support, cache: cache) }
+
     /// Switches engine, freeing the memory the last one used.
     static func use(_ new: VoiceEngine) {
         if new != engine {

@@ -26,7 +26,11 @@ microphone and speech recognition again after each update.
 
 ## Using it
 
-1. Drop in your script (PDF or `.txt`).
+The first time, choose the folder where you keep your scripts, then the voices to
+install. Every PDF in that folder, or in folders inside it, becomes a production
+with its cover and name. Control-click one to rename it.
+
+1. Click a production, or drop in any script (PDF or `.txt`).
 2. Choose who you're playing and pick a scene.
 3. Check the guessed genders and voices, then **Start Rehearsal**.
 
@@ -52,20 +56,19 @@ headphones. **Hide my lines** blanks your words until you say them.
 
 ## Voices
 
-Choose who speaks your partners' lines in **Scene Reader → Settings** (⌘,), and
-press **Install** if it isn't there yet. All of them are free and run entirely on
-your Mac.
+Choose who speaks your partners' lines in **Scene Reader → Settings** (⌘,). You can
+install and remove voices there too. All of them are free and run entirely on your
+Mac.
 
 | Engine | Sound | Download |
 | --- | --- | --- |
-| Mac voices | Robotic. Premium voices are better: System Settings → Accessibility → Spoken Content (or Read & Speak) → System Voice → Manage Voices | None |
+| Mac (Built-in) | Robotic. Premium voices are better: System Settings → Accessibility → Spoken Content (or Read & Speak) → System Voice → Manage Voices | None |
 | [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) | Human, but even in tone | 450 MB |
 | [Qwen](https://github.com/QwenLM/Qwen3-TTS) | Acts each line. Twelve voices from child to seventies | 3.1 GB, Apple silicon |
 | [Ming](https://huggingface.co/inclusionAI/Ming-3.0-tts-0.5B) | Restrained emotion, five voices | 3 GB, Apple silicon |
 
 You can also install them with `sh setup-voices.sh`, adding `qwen` or `ming` for
-those. They live in `~/Library/Application Support/SceneReader`; delete a folder
-there to remove one. Recorded lines are kept in `~/Library/Caches/SceneReader`, so
+those. They live in `~/Library/Application Support/SceneReader`. Recorded lines are kept in `~/Library/Caches/SceneReader`, so
 repeats start at once.
 
 Qwen and Ming take direction. Notes such as "(near weeping with hurt anger)" come

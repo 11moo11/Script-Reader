@@ -105,10 +105,21 @@ final class UpdateModel: ObservableObject {
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var updater: UpdateModel
+    @EnvironmentObject var library: Library
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VoiceSettings()
+            Divider()
+            Text("Scripts").font(.headline)
+            HStack {
+                Text(library.folder.isEmpty ? "No folder chosen" : (library.folder as NSString).abbreviatingWithTildeInPath)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                Button("Change…") { library.chooseFolder() }
+            }
             Divider()
             Text("Updates").font(.headline)
             Text(updater.version).foregroundStyle(.secondary)
@@ -118,7 +129,7 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(24)
-        .frame(width: 460, alignment: .leading)
+        .frame(width: 520, alignment: .leading)
     }
 
     @ViewBuilder private var status: some View {
