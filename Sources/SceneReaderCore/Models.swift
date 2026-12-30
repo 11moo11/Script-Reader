@@ -1,7 +1,7 @@
 import Foundation
 
 /// One visual line of text as it came out of the PDF.
-public struct SourceLine: Equatable {
+public struct SourceLine: Equatable, Codable {
     public var text: String
     public var page: Int
     public var isItalic: Bool

@@ -1,5 +1,6 @@
 import AppKit
 import CoreImage
+import CryptoKit
 import PDFKit
 import SceneReaderCore
 import Vision
@@ -26,19 +27,88 @@ enum PDFImporter {
         }
         guard let document = PDFDocument(url: url) else { throw ImportError.unreadable }
         if document.isLocked { throw ImportError.locked }
+        let saved = savedReading(of: url)
+        if let saved, let data = try? Data(contentsOf: saved),
+           let lines = try? JSONDecoder().decode([SourceLine].self, from: data) { return lines }
 
         var result: [SourceLine] = []
+        var stored: [Int: Range<Int>] = [:]  // page -> its lines, where the PDF had text
         for index in 0..<document.pageCount {
             guard let page = document.page(at: index) else { continue }
             let text = page.string ?? ""
             if text.filter(\.isLetter).count >= 40 {
+                let start = result.count
                 result += textLines(page, index: index)
+                stored[index] = start..<result.count
             } else {
                 progress("Reading scanned page \(index + 1) of \(document.pageCount)…")
                 result += ocrLines(page, index: index)
             }
         }
+
+        // Text stored in a scanned PDF was read by a machine once already.
+        // Read doubtful pages again, and correct the words that make no sense.
+        let repair = ScanRepair(document: result, isWord: Dictionary().contains)
+        for (index, range) in stored.sorted(by: { $0.key < $1.key }) where repair.isDoubtful(Array(result[range])) {
+            guard let page = document.page(at: index), isScan(page) else { continue }
+            progress("Checking scanned page \(index + 1) of \(document.pageCount)…")
+            let reading = autoreleasepool { ocrLines(page, index: index).map(\.text) }
+            // Lines are corrected in place, so the ranges stay valid.
+            result.replaceSubrange(range, with: repair.repair(Array(result[range]), with: reading))
+        }
+        if let saved, let data = try? JSONEncoder().encode(result) {
+            try? FileManager.default.createDirectory(at: saved.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: saved, options: .atomic)
+        }
         return result
+    }
+
+    /// Where the finished reading of a PDF is kept, as scans take a while.
+    /// Changing the file or updating the app gives a new name.
+    private static func savedReading(of url: URL) -> URL? {
+        func stamp(_ file: URL?) -> String? {
+            guard let file, let a = try? FileManager.default.attributesOfItem(atPath: file.path),
+                  let date = a[.modificationDate] as? Date, let size = a[.size] as? Int else { return nil }
+            return "\(file.path)|\(date.timeIntervalSince1970)|\(size)"
+        }
+        guard let script = stamp(url), let app = stamp(Bundle.main.executableURL),
+              let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let name = SHA256.hash(data: Data((script + app).utf8)).map { String(format: "%02x", $0) }.joined()
+        return caches.appendingPathComponent("SceneReader/readings/\(name).json")
+    }
+
+    /// Spelling lookups, remembered. The spell checker belongs to the main thread.
+    private final class Dictionary {
+        private var known: [String: Bool] = [:]
+
+        func contains(_ word: String) -> Bool {
+            if let answer = known[word] { return answer }
+            let check = {
+                NSSpellChecker.shared.checkSpelling(of: word, startingAt: 0, language: "en", wrap: false,
+                                                    inSpellDocumentWithTag: 0, wordCount: nil).length == 0
+            }
+            let answer = Thread.isMainThread ? check() : DispatchQueue.main.sync(execute: check)
+            known[word] = answer
+            return answer
+        }
+    }
+
+    /// Scans are pages with a picture on them; a script exported from a word
+    /// processor is all text and needs no second reading.
+    private static func isScan(_ page: PDFPage) -> Bool {
+        guard let resources = page.pageRef?.dictionary.flatMap({ dictionary -> CGPDFDictionaryRef? in
+            var found: CGPDFDictionaryRef?
+            var node: CGPDFDictionaryRef? = dictionary
+            // Resources can be inherited from the page's parents.
+            while let current = node, !CGPDFDictionaryGetDictionary(current, "Resources", &found) {
+                var parent: CGPDFDictionaryRef?
+                node = CGPDFDictionaryGetDictionary(current, "Parent", &parent) ? parent : nil
+            }
+            return found
+        }) else { return false }
+        var objects: CGPDFDictionaryRef?
+        return CGPDFDictionaryGetDictionary(resources, "XObject", &objects)
+            && objects.map { CGPDFDictionaryGetCount($0) > 0 } == true
     }
 
     /// The first page, heavily blurred, as a backdrop for the reading view.

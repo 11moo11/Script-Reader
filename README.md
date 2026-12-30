@@ -72,7 +72,8 @@ Accessibility → Spoken Content (or Read & Speak) → System Voice → Manage V
 The app recognises speaker names written as `NORA:`, `NORA.`, or `NORA` on a
 line by itself, plus `ACT`, `PART` and `SCENE` headings. A play with no headings is
 divided into parts where its stage directions change the lighting or the place. Scanned PDFs are read with
-on-device text recognition, which can make mistakes. If a script parses badly,
+on-device text recognition, which can make mistakes. If a scan already has text in
+it, doubtful pages are read again and words that make no sense are corrected. If a script parses badly,
 copy its text into a `.txt` file, fix it, and open that instead.
 
 ## Tests

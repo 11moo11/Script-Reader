@@ -28,7 +28,7 @@ public enum ScriptParser {
     private static let fiveLineNumber = Pattern(#"(?<=\D)\s+\d{0,3}[05]\s*$"#)
     private static let spaces = Pattern(#"[ \u00A0]{3,}"#)
 
-    private static let splitDash = Pattern(#"- -(?=\S)"#)
+    private static let splitDash = Pattern(#"- -(?=\S|$)"#)
     private static let brokenWord = Pattern(#"^(.*?)(\p{L}*\p{Ll})-$"#)
     private static let wordEnd = Pattern(#"^(\p{Ll}+)(.*)$"#)
 
@@ -37,6 +37,9 @@ public enum ScriptParser {
         "any", "every", "some", "out", "over", "under", "after", "for", "fore", "with", "down",
         "back", "him", "her", "them", "your", "through", "not", "when", "where", "how", "what", "who",
     ]
+
+    /// Short words that rarely end a longer one.
+    private static let shortWords: Set<String> = ["it", "he", "we", "you", "she", "and", "the", "but", "that", "was", "his"]
 
     /// Mends words split across lines ("communi-" / "cation"). The rest of the
     /// script shows whether the hyphen belongs, as in "well-" / "known".
@@ -51,10 +54,15 @@ public enum ScriptParser {
         }
         for i in lines.indices.dropLast() {
             guard let a = brokenWord.groups(lines[i].text), let b = wordEnd.groups(lines[i + 1].text) else { continue }
+            // "done-" / "it's": what follows is a word of its own.
+            if b[2].hasPrefix("'"), ["it", "he", "she", "we", "you", "they", "that", "there", "what", "who"].contains(b[1]) {
+                lines[i].text += "-"
+                continue
+            }
             let left = a[2].lowercased(), right = b[1]
             let keep = !vocabulary.contains(left + right)
                 && (vocabulary.contains(left + "-" + right)
-                    || (left.count > 2 && right.count > 3 && !joiners.contains(left) && vocabulary.contains(left) && vocabulary.contains(right)))
+                    || (left.count > 2 && (right.count > 3 || (left.count > 3 && shortWords.contains(right))) && !joiners.contains(left) && vocabulary.contains(left) && vocabulary.contains(right)))
             lines[i].text = a[1] + a[2] + (keep ? "-" : "") + b[1]
             lines[i + 1].text = b[2]
             // Closing punctuation goes with the word.

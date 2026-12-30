@@ -55,6 +55,13 @@ final class SceneTests: XCTestCase {
             "(He is so pleased.)", "Yes--quite.", "Eva, 9 years old-perished", "here. She was old and perished."])
     }
 
+    func testWordsAfterAMisreadDashAreNotJoinedOn() {
+        let lines = ScriptParser.clean(["ANNA. The job is done-", "it's over. Get ready-", "it saves time. Are you ready for it?"]
+            .map { SourceLine($0) })
+        XCTAssertEqual(lines.map(\.text).joined(separator: " "),
+                       "ANNA. The job is done-- it's over. Get ready-it saves time. Are you ready for it?")
+    }
+
     func testCueWhoseDirectionWrapsOntoTheNextLine() {
         let script = ScriptParser.parse("""
         ANNA. Have they arrived?
