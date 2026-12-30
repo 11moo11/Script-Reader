@@ -75,6 +75,18 @@ struct PartView: View {
                     }
                 }
             }
+            Section("My delivery") {
+                if model.tone == nil {
+                    ListenerRow()
+                } else {
+                    Toggle("Tell me how my lines came across", isOn: $model.toneFeedback)
+                    Toggle(isOn: $model.partnersReact) {
+                        Text("Let partners react to how I say them")
+                        if !model.canReact { Text("Only Qwen can do this. Choose it in Settings.") }
+                    }
+                    .disabled(!model.canReact)
+                }
+            }
             Section("Partners") {
                 ForEach(scene.speakersInOrder.filter { $0 != model.settings.myCharacter }, id: \.self) {
                     PartnerRow(name: $0, scene: scene)

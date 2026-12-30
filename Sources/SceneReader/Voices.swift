@@ -44,6 +44,16 @@ enum NaturalVoices {
 
     static func delete(_ engine: VoiceEngine) throws { try VoiceStorage.remove(engine, in: support, cache: cache) }
 
+    // MARK: The listener, which hears how I say my lines
+
+    static var hasListener: Bool { findListener() != nil }
+    static var listenerSize: Int64? { VoiceStorage.size(of: VoiceStorage.listener(in: support)) }
+    static func deleteListener() throws { try VoiceStorage.removeListener(in: support) }
+
+    static func findListener() -> ToneClient? {
+        ToneClient.installed(in: support, helper: Bundle.main.resourceURL?.appendingPathComponent("voices/tone_server.py"))
+    }
+
     /// Switches engine, freeing the memory the last one used.
     static func use(_ new: VoiceEngine) {
         if new != engine {

@@ -14,6 +14,11 @@ final class Listener {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?  // guarded by lock
     private var lastLevel: Float = 0  // audio thread only
+    /// What was said since listening began, when `keepsTakes`.
+    private var take: [Float] = []  // guarded by lock
+    private var takeRate = 0.0  // guarded by lock
+    private var isTaking = false  // guarded by lock
+    var keepsTakes = false
     private var task: SFSpeechRecognitionTask?
     private var accumulator = TranscriptAccumulator()
     private var generation = 0
@@ -91,6 +96,13 @@ final class Listener {
     private func receive(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         let active = request
+        if isTaking, let samples = buffer.floatChannelData?[0] {
+            let rate = buffer.format.sampleRate
+            // Another microphone, or more than a long speech: start over.
+            if rate != takeRate || Double(take.count) > rate * 120 { take.removeAll(keepingCapacity: true) }
+            takeRate = rate
+            take.append(contentsOf: UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))
+        }
         lock.unlock()
         guard let active else { return }
         active.append(buffer)
@@ -113,11 +125,32 @@ final class Listener {
         failures = 0
         self.hints = hints
         accumulator.reset()
+        lock.lock()
+        take = []
+        isTaking = keepsTakes
+        lock.unlock()
         startRecognition()
+    }
+
+    /// Everything heard since listening began.
+    func currentTake() -> (samples: [Float], rate: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (take, takeRate)
+    }
+
+    /// Forgets all but the last moments, when a partner was speaking before me.
+    func trimTake(toLast seconds: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        take.removeFirst(max(0, take.count - Int(takeRate * seconds)))
     }
 
     func endListening() {
         listening = false
+        lock.lock()
+        isTaking = false
+        lock.unlock()
         generation += 1
         setRequest(nil)?.endAudio()
         task?.cancel()

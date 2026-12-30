@@ -12,9 +12,30 @@ public enum VoiceStorage {
         }
     }
 
+    /// Where the model that hears my tone is kept.
+    public static func listener(in root: URL) -> URL { root.appendingPathComponent("expressive/models/listener") }
+
+    /// Deletes the listening model, and the software it runs on if no voice uses it.
+    public static func removeListener(in root: URL) throws {
+        let folder = listener(in: root)
+        if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
+        removeSharedSoftware(in: root)
+    }
+
+    /// Qwen, Ming and the listener share software, which goes with the last of them.
+    private static func removeSharedSoftware(in root: URL) {
+        let users = VoiceEngine.allCases.filter(\.takesDirection).compactMap { folder($0, in: root) } + [listener(in: root)]
+        guard !users.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) else { return }
+        try? FileManager.default.removeItem(at: root.appendingPathComponent("expressive"))
+    }
+
     /// Bytes on disk, or nil if there is nothing. An unfinished download counts.
     public static func size(of engine: VoiceEngine, in root: URL) -> Int64? {
-        guard let folder = folder(engine, in: root), FileManager.default.fileExists(atPath: folder.path),
+        folder(engine, in: root).flatMap(size)
+    }
+
+    public static func size(of folder: URL) -> Int64? {
+        guard FileManager.default.fileExists(atPath: folder.path),
               let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey])
         else { return nil }
         var total: Int64 = 0
@@ -24,8 +45,7 @@ public enum VoiceStorage {
         return total
     }
 
-    /// Deletes the model and the lines recorded with it. The software that
-    /// Qwen and Ming share goes with the last of them.
+    /// Deletes the model and the lines recorded with it.
     public static func remove(_ engine: VoiceEngine, in root: URL, cache: URL) throws {
         guard let folder = folder(engine, in: root) else { return }
         let files = FileManager.default
@@ -33,12 +53,8 @@ public enum VoiceStorage {
 
         var recordings = [cache]
         if engine.takesDirection {
-            let models = root.appendingPathComponent("expressive/models")
-            recordings.append(models.appendingPathComponent("references"))
-            let others = VoiceEngine.allCases.filter { $0.takesDirection && $0 != engine }
-            if !others.contains(where: { files.fileExists(atPath: models.appendingPathComponent($0.rawValue).path) }) {
-                try? files.removeItem(at: root.appendingPathComponent("expressive"))
-            }
+            recordings.append(root.appendingPathComponent("expressive/models/references"))
+            removeSharedSoftware(in: root)
         }
         let voices = engine.voices.map { $0.id + "-" }
         for folder in recordings {

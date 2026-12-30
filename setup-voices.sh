@@ -3,6 +3,7 @@
 #   sh setup-voices.sh          Kokoro: clear and quick (450 MB)
 #   sh setup-voices.sh qwen     Qwen: acts each line (3.1 GB, Apple silicon)
 #   sh setup-voices.sh ming     Ming: gentler emotion (3 GB, Apple silicon)
+#   sh setup-voices.sh listener Hears the feeling in your lines (324 MB, Apple silicon)
 # Scene Reader's Settings can run this for you. Nothing is installed
 # system-wide: to remove a voice, delete the folder printed at the end.
 set -eu
@@ -12,12 +13,12 @@ ENGINE="${1:-kokoro}"
 ROOT="${SCENEREADER_DIR:-$HOME/Library/Application Support/SceneReader}"
 case "$ENGINE" in
     kokoro) DIR="${KOKORO_DIR:-$ROOT/kokoro}" ;;
-    qwen|ming)
+    qwen|ming|listener)
         DIR="$ROOT/expressive"
         if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
             echo "$ENGINE needs a Mac with Apple silicon."; exit 1
         fi ;;
-    *) echo "Choose kokoro, qwen or ming."; exit 1 ;;
+    *) echo "Choose kokoro, qwen, ming or listener."; exit 1 ;;
 esac
 MODELS="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 mkdir -p "$DIR"
@@ -39,6 +40,11 @@ export UV_PYTHON_INSTALL_DIR="$DIR/python"
 
 if [ "$ENGINE" != kokoro ]; then
     "$UV" pip install --quiet --python "$DIR/venv/bin/python" "mlx-audio==0.6.13" soundfile
+    if [ "$ENGINE" = listener ]; then
+        "$DIR/venv/bin/python" voices/tone_server.py "$DIR/models/listener" --download
+        echo "Installed in: $DIR/models/listener"
+        exit 0
+    fi
     "$DIR/venv/bin/python" voices/expressive_server.py "$ENGINE" "$DIR/models/$ENGINE" --download
     echo
     echo "Installed in: $DIR/models/$ENGINE"

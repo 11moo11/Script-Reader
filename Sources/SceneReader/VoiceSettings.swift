@@ -1,24 +1,43 @@
 import SceneReaderCore
 import SwiftUI
 
+/// Something `setup-voices.sh` can install.
+enum Download: Hashable {
+    case voice(VoiceEngine), listener
+
+    var name: String {
+        switch self {
+        case .voice(let engine): return engine.name
+        case .listener: return "Tone Listener"
+        }
+    }
+
+    var argument: String {
+        switch self {
+        case .voice(let engine): return engine.rawValue
+        case .listener: return "listener"
+        }
+    }
+}
+
 /// Runs `setup-voices.sh` from inside the app.
 @MainActor
 final class VoiceInstaller: ObservableObject {
-    @Published private(set) var installing: VoiceEngine?
+    @Published private(set) var installing: Download?
     /// Still to come after the current one.
-    @Published private(set) var waiting: [VoiceEngine] = []
+    @Published private(set) var waiting: [Download] = []
     @Published private(set) var progress = ""
     @Published private(set) var problem: String?
 
-    private var finished: ((VoiceEngine) -> Void)?
+    private var finished: ((Download) -> Void)?
     private var failed: [String] = []
 
     /// Installs these one after another, calling `finished` for each success.
-    func install(_ engines: [VoiceEngine], finished: @escaping (VoiceEngine) -> Void) {
+    func install(_ items: [Download], finished: @escaping (Download) -> Void) {
         self.finished = finished
         problem = nil
         failed = []
-        for engine in engines where engine != installing && !waiting.contains(engine) { waiting.append(engine) }
+        for item in items where item != installing && !waiting.contains(item) { waiting.append(item) }
         if installing == nil { installNext() }
     }
 
@@ -32,17 +51,17 @@ final class VoiceInstaller: ObservableObject {
         run(waiting.removeFirst())
     }
 
-    private func run(_ engine: VoiceEngine) {
+    private func run(_ item: Download) {
         guard let script = Bundle.main.url(forResource: "setup-voices", withExtension: "sh") else {
             problem = "This copy of Scene Reader has no installer. Build it again with build.sh."
             waiting = []
             return
         }
-        installing = engine
+        installing = item
         progress = "Starting…"
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [script.path, engine.rawValue]
+        process.arguments = [script.path, item.argument]
         process.standardOutput = output
         process.standardError = output
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -58,11 +77,11 @@ final class VoiceInstaller: ObservableObject {
             let worked = ended.terminationStatus == 0
             Task { @MainActor in
                 self?.installing = nil
-                if !worked { self?.failed.append(engine.name) }
+                if !worked { self?.failed.append(item.name) }
                 if let failed = self?.failed, !failed.isEmpty {
                     self?.problem = "\(failed.joined(separator: " and ")) didn't finish installing. Check your internet connection and try again in Settings; it carries on where it stopped."
                 }
-                if worked { self?.finished?(engine) }
+                if worked { self?.finished?(item) }
                 self?.installNext()
             }
         }
@@ -134,6 +153,8 @@ struct VoiceSettings: View {
                     row(engine).padding(.vertical, 8)
                 }
             }
+            Divider()
+            ListenerRow().padding(.vertical, 8)
             InstallProgress()
             if let problem {
                 Text(problem).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -158,9 +179,9 @@ struct VoiceSettings: View {
             Spacer()
             if engine == .mac {
                 Text("Included").foregroundStyle(.secondary)
-            } else if installer.installing == engine {
+            } else if installer.installing == .voice(engine) {
                 ProgressView().controlSize(.small)
-            } else if installer.waiting.contains(engine) {
+            } else if installer.waiting.contains(.voice(engine)) {
                 Text("Waiting").foregroundStyle(.secondary)
             } else {
                 if let size = sizes[engine] {
@@ -173,7 +194,7 @@ struct VoiceSettings: View {
                 if !NaturalVoices.isInstalled(engine) {
                     if engine.canRunHere {
                         Button(sizes[engine] == nil ? "Install (\(engine.download ?? ""))" : "Finish Installing") {
-                            installer.install([engine]) { model.voiceInstalled($0) }
+                            installer.install([.voice(engine)]) { model.installed($0) }
                         }
                         .disabled(isDeleting)
                     } else {
@@ -202,6 +223,49 @@ struct VoiceSettings: View {
             }
             await measure()
             isDeleting = false
+        }
+    }
+}
+
+/// The model that hears how I say my lines: install it, or remove it.
+struct ListenerRow: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var installer: VoiceInstaller
+    @State private var size: Int64?
+    @State private var isRemoving = false
+    @State private var problem: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Tone Listener")
+                Text(problem ?? "Hears the feeling in your lines, to give feedback and let Qwen's partners react.")
+                    .font(.caption)
+                    .foregroundStyle(problem == nil ? Color.secondary : .red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if installer.installing == .listener {
+                ProgressView().controlSize(.small)
+            } else if installer.waiting.contains(.listener) {
+                Text("Waiting").foregroundStyle(.secondary)
+            } else if model.tone != nil {
+                if let size { Text(size.formatted(.byteCount(style: .file))).foregroundStyle(.secondary).monospacedDigit() }
+                Button("Remove…") { isRemoving = true }
+                    .disabled(model.rehearsal != nil || installer.installing != nil)
+            } else if VoiceEngine.qwen.canRunHere {
+                Button("Install (324 MB)") { installer.install([.listener]) { model.installed($0) } }
+            } else {
+                Text("Needs Apple silicon").foregroundStyle(.secondary)
+            }
+        }
+        .task(id: model.tone != nil) { size = await Task.detached { NaturalVoices.listenerSize }.value }
+        .confirmationDialog("Remove the Tone Listener?", isPresented: $isRemoving) {
+            Button("Remove", role: .destructive) {
+                Task { do { try await model.removeListener() } catch { problem = error.localizedDescription } }
+            }
+        } message: {
+            Text("You'll no longer get feedback on your tone, and partners won't react to it. You can install it again at any time.")
         }
     }
 }

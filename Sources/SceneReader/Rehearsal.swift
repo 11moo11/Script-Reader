@@ -14,6 +14,16 @@ final class Rehearsal: ObservableObject {
         var cutInWindow: Double?
         var strictness: Double
         var rate: Double
+        /// Tell me afterwards how my lines came across.
+        var givesFeedback = false
+    }
+
+    /// A line of mine as I said it.
+    struct Take {
+        let recording: URL
+        let sound: TakeSound
+        var heard: HeardTone?
+        var isJudged = false
     }
 
     enum Phase: Equatable { case starting, partner, mine, paused, finished }
@@ -29,6 +39,8 @@ final class Rehearsal: ObservableObject {
     @Published private(set) var canCutIn = false
     /// The partner's line is still being recorded.
     @Published private(set) var isWaiting = false
+    /// My latest take of each line, by element id. Deleted when I leave.
+    @Published private(set) var takes: [Int: Take] = [:]
 
     let scene: ScriptScene
     let me: String
@@ -43,6 +55,11 @@ final class Rehearsal: ObservableObject {
     private let notes: [Int: String]
     /// How names sound, by name.
     private let sounds: [String: String]
+    /// Hears how I say my lines, if it is installed and wanted.
+    private let tone: ToneClient?
+    /// Other ways to say the replies to my lines, by element id and how I sound.
+    private let reactions: [Int: [Emotion: String]]
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SceneReader-takes-\(UUID().uuidString)")
     private let speaker = Speaker()
     private let listener = Listener()
     private var matcher = LineMatcher(line: "")
@@ -58,12 +75,15 @@ final class Rehearsal: ObservableObject {
     private var hearsPartner = false
 
     init(scene: ScriptScene, me: String, voices: [String: (voice: String, pitch: Float)],
-         notes: [Int: String] = [:], ownNotes: [Int: String] = [:], sounds: [String: String] = [:], options: Options) {
+         notes: [Int: String] = [:], ownNotes: [Int: String] = [:], sounds: [String: String] = [:],
+         tone: ToneClient? = nil, reactions: [Int: [Emotion: String]] = [:], options: Options) {
         self.scene = scene
         self.me = me
         self.voices = voices
         self.notes = notes
         self.ownNotes = ownNotes
+        self.tone = tone
+        self.reactions = tone == nil ? [:] : reactions
         self.sounds = sounds
         self.options = options
 
@@ -84,6 +104,7 @@ final class Rehearsal: ObservableObject {
             playlist = elements.indices.filter { elements[$0].kind == .dialogue || options.readDirections }
         }
 
+        listener.keepsTakes = tone != nil
         speaker.onProblem = { [weak self] message in
             MainActor.assumeIsolated { self?.problem = message }
         }
@@ -135,12 +156,66 @@ final class Rehearsal: ObservableObject {
         guard let client = NaturalVoices.client else { return }
         let ordered = (playlist[position...] + playlist[..<position]).map { scene.elements[$0] }
         let lines = ordered.filter { $0.speaker != me } + ordered.filter { $0.speaker == me }
-        client.prefetch(lines.flatMap { element -> [SpeechRequest] in
-            guard let voice = voices[element.speaker ?? ""]?.voice,
-                  voice.hasPrefix(NaturalVoices.prefix) else { return [] }
-            return NaturalVoices.requests(for: Pronunciation.apply(sounds, to: element.spoken), voice: voice, rate: options.rate,
-                                          note: notes[element.id])
+        // The replies that depend on me come last: without them, there is
+        // still the usual one.
+        client.prefetch(lines.flatMap { requests(for: $0, note: notes[$0.id]) } + ordered.flatMap { element in
+            (reactions[element.id] ?? [:]).sorted { $0.key.rawValue < $1.key.rawValue }
+                .flatMap { requests(for: element, note: $0.value) }
         })
+    }
+
+    private func requests(for element: ScriptElement, note: String?) -> [SpeechRequest] {
+        guard let voice = voices[element.speaker ?? ""]?.voice, voice.hasPrefix(NaturalVoices.prefix) else { return [] }
+        return NaturalVoices.requests(for: Pronunciation.apply(sounds, to: element.spoken), voice: voice,
+                                      rate: options.rate, note: note)
+    }
+
+    // MARK: - How I sound
+
+    /// Keeps what I just said, if I said most of my line. Call before moving on.
+    private func keepTake() -> (id: Int, take: Take)? {
+        guard tone != nil, phase == .mine, let i = currentElement, matcher.words.count > 0,
+              heard.heard.count * 2 >= matcher.words.count else { return nil }
+        let (samples, rate) = listener.currentTake()
+        guard let (speech, sound) = TakeSound.measure(samples, rate: rate, words: heard.heard.count) else { return nil }
+        let id = scene.elements[i].id
+        let file = folder.appendingPathComponent("\(id)-\(turn).wav")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard (try? TakeSound.wav(samples[speech], rate: rate).write(to: file)) != nil else { return nil }
+        let take = Take(recording: file, sound: sound)
+        takes[id] = take
+        return (id, take)
+    }
+
+    /// Judges a take, and calls back once: when that is done, or when it takes
+    /// so long that my partner would seem to hesitate.
+    private func judge(_ id: Int, _ take: Take, then reply: @escaping (Emotion?) -> Void) {
+        var hasReplied = false
+        func answer(_ feeling: Emotion?) {
+            guard !hasReplied else { return }
+            hasReplied = true
+            reply(feeling)
+        }
+        tone?.listen(to: take.recording) { [weak self] heard in
+            DispatchQueue.main.async {
+                if self?.takes[id]?.recording == take.recording {
+                    self?.takes[id]?.heard = heard
+                    self?.takes[id]?.isJudged = true
+                }
+                answer(heard?.feeling)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { answer(nil) }
+    }
+
+    /// The note for a reply to a line that sounded a certain way. Only a reply
+    /// that is ready will do, as waiting for one would spoil the scene.
+    private func note(for element: ScriptElement, after feeling: Emotion?) -> String? {
+        if let feeling, let other = reactions[element.id]?[feeling], let client = NaturalVoices.client {
+            let lines = requests(for: element, note: other)
+            if !lines.isEmpty, client.missing(lines) == 0 { return other }
+        }
+        return notes[element.id]
     }
 
     private func leaveLine() {
@@ -155,34 +230,50 @@ final class Rehearsal: ObservableObject {
     }
 
     private func play(_ position: Int) {
+        let said = keepTake()
         leaveLine()
         heard = .empty
         transcript = ""
         revealed = false
         guard playlist.indices.contains(position) else {
+            if let said { judge(said.id, said.take) { _ in } }
             phase = .finished
             return
         }
         index = position
         let element = scene.elements[playlist[position]]
-        if element.speaker == me {
+        guard element.speaker != me else {
+            if let said { judge(said.id, said.take) { _ in } }
             listen(to: element)
-        } else {
-            phase = .partner
-            // The empty name is the narrator, who reads stage directions.
-            let voice = voices[element.speaker ?? ""]
-            let current = turn
-            speaker.speak(Pronunciation.apply(sounds, to: element.spoken), voice: voice?.voice, pitch: voice?.pitch ?? 1,
-                          rate: options.rate, note: notes[element.id]) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, current == self.turn else { return }
-                    // If I may already be speaking, keep listening without a
-                    // break. Otherwise start afresh, clear of the partner's voice.
-                    if self.cue != nil, !self.hearsPartner { self.takeOver() } else { self.play(self.index + 1) }
-                }
-            }
-            watchForCutIn(cue: element.spoken)
+            return
         }
+        phase = .partner
+        let current = turn
+        if let said, reactions[element.id] != nil {
+            judge(said.id, said.take) { [weak self] feeling in
+                guard let self, current == self.turn else { return }
+                self.speak(element, note: self.note(for: element, after: feeling))
+            }
+        } else {
+            if let said { judge(said.id, said.take) { _ in } }
+            speak(element, note: notes[element.id])
+        }
+    }
+
+    private func speak(_ element: ScriptElement, note: String?) {
+        // The empty name is the narrator, who reads stage directions.
+        let voice = voices[element.speaker ?? ""]
+        let current = turn
+        speaker.speak(Pronunciation.apply(sounds, to: element.spoken), voice: voice?.voice, pitch: voice?.pitch ?? 1,
+                      rate: options.rate, note: note) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, current == self.turn else { return }
+                // If I may already be speaking, keep listening without a
+                // break. Otherwise start afresh, clear of the partner's voice.
+                if self.cue != nil, !self.hearsPartner { self.takeOver() } else { self.play(self.index + 1) }
+            }
+        }
+        watchForCutIn(cue: element.spoken)
     }
 
     // MARK: - Cutting in
@@ -217,6 +308,8 @@ final class Rehearsal: ObservableObject {
         turn += 1
         stopWatching()
         speaker.stop()
+        // What came before was my partner, if I'm not wearing headphones.
+        if hearsPartner { listener.trimTake(toLast: 1.5) }
         let said = transcript
         transcript = ""
         index += 1
@@ -323,5 +416,6 @@ final class Rehearsal: ObservableObject {
         phase = .finished
         listener.stopEngine()
         NaturalVoices.client?.prefetch([])
+        try? FileManager.default.removeItem(at: folder)
     }
 }

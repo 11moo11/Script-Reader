@@ -40,7 +40,7 @@ public enum Emotion: String, CaseIterable {
         return nil
     }
 
-    static func describesVoice(_ text: String) -> Bool {
+    public static func describesVoice(_ text: String) -> Bool {
         named(in: text) != nil || words(in: text).contains { word in manner.contains(where: word.hasPrefix) }
     }
 }
@@ -56,7 +56,9 @@ public enum Delivery {
     ///
     /// My marks add how a character is from some line on. With `reactions`,
     /// whoever speaks to that character is told about it as well.
-    public static func notes(for scene: ScriptScene, marks: [ScriptMark] = [], reactions: Bool = true) -> [Int: String] {
+    /// Without `guesses`, only what the script or a mark asks of that very line.
+    public static func notes(for scene: ScriptScene, marks: [ScriptMark] = [], reactions: Bool = true,
+                             guesses: Bool = true) -> [Int: String] {
         let placed = ScriptMark.placed(marks.filter { $0.about != nil && !$0.text.isEmpty }, in: scene)
         var state: [String: String] = [:]
         var result: [Int: String] = [:]
@@ -80,14 +82,43 @@ public enum Delivery {
                 let note = directions.joined(separator: ", then ")
                 parts.append(note)
                 if Emotion.named(in: note) != nil { mood[speaker] = (directions.last!, i) }
-            } else if let last = mood[speaker], i - last.at <= lasting {
+            } else if guesses, let last = mood[speaker], i - last.at <= lasting {
                 parts.append("still " + last.note)
             }
-            if let hint = punctuation(element.spoken) { parts.append(hint) }
+            if guesses, let hint = punctuation(element.spoken) { parts.append(hint) }
             if reactions, !now.isEmpty, let other = listener(at: i, in: scene), let theirs = now[other] {
                 parts.append("responding to \(other)'s mood (\(theirs))")
             }
             if !parts.isEmpty { result[element.id] = parts.joined(separator: ", ") }
+        }
+        return result
+    }
+
+    /// How to answer me if I sound a certain way.
+    private static func answer(to me: String, sounding feeling: Emotion) -> String? {
+        switch feeling {
+        case .angry: return "taken aback by \(me)'s anger, tense"
+        case .sad: return "gently, moved by \(me)'s sadness"
+        case .happy: return "brightening, warmed by \(me)'s happiness"
+        case .afraid: return "concerned, alarmed by \(me)'s fear"
+        default: return nil
+        }
+    }
+
+    /// Other ways to say each line that answers one of mine, by how I sound.
+    /// The speaker's own directions still come first.
+    public static func reactions(to me: String, in scene: ScriptScene, marks: [ScriptMark] = []) -> [Int: [Emotion: String]] {
+        let own = notes(for: scene, marks: marks, reactions: false)
+        var result: [Int: [Emotion: String]] = [:]
+        var previous: String?
+        for element in scene.elements where element.kind == .dialogue {
+            if previous == me, let speaker = element.speaker, speaker != me {
+                for feeling in Emotion.allCases {
+                    guard let answer = answer(to: me, sounding: feeling) else { continue }
+                    result[element.id, default: [:]][feeling] = [own[element.id], answer].compactMap { $0 }.joined(separator: ", ")
+                }
+            }
+            previous = element.speaker
         }
         return result
     }

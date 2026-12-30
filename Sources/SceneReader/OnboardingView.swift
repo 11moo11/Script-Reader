@@ -132,7 +132,7 @@ struct OnboardingView: View {
     }
 
     private func finish() {
-        installer.install(toInstall) { model.voiceInstalled($0) }
+        installer.install(toInstall.map(Download.voice)) { model.installed($0) }
         model.finishOnboarding()
     }
 }

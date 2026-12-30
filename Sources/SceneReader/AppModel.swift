@@ -54,7 +54,11 @@ final class AppModel: ObservableObject {
     @AppStorage("cutInWindow") var cutInWindow = 3.0
     @AppStorage("strictness") var strictness = 0.7
     @AppStorage("rate") var rate = 1.0
+    @AppStorage("toneFeedback") var toneFeedback = true
+    @AppStorage("partnersReact") var partnersReact = true
     @AppStorage("lastScript") private var lastScript = ""
+    /// Hears how I say my lines, once installed. Started by the first rehearsal.
+    @Published private(set) var tone = NaturalVoices.findListener()
     @AppStorage("onboarded") private(set) var onboarded = false
     /// The file that is open.
     var scriptURL: URL? { script == nil || lastScript.isEmpty ? nil : URL(fileURLWithPath: lastScript) }
@@ -73,6 +77,43 @@ final class AppModel: ObservableObject {
     func finishOnboarding() {
         onboarded = true
         if !NaturalVoices.isInstalled(engine) { engine = VoiceEngine.best(of: NaturalVoices.installed) }
+    }
+
+    func installed(_ download: Download) {
+        switch download {
+        case .voice(let engine): voiceInstalled(engine)
+        case .listener: tone = NaturalVoices.findListener()
+        }
+    }
+
+    func removeListener() async throws {
+        tone?.shutDown()
+        tone = nil
+        try await Task.detached { try NaturalVoices.deleteListener() }.value
+    }
+
+    /// Whether partners can answer the way I sound.
+    var canReact: Bool { tone != nil && takesDirection && engine == .qwen }
+
+    /// Other ways to say the replies to me, except where I chose one myself.
+    private func reactions(in scene: ScriptScene) -> [Int: [Emotion: String]] {
+        guard canReact, partnersReact, let me = settings.myCharacter else { return [:] }
+        let chosen = Set(scene.elements.filter(hasOwnNote).map(\.id))
+        return Delivery.reactions(to: me, in: scene, marks: settings.marks ?? []).filter { !chosen.contains($0.key) }
+    }
+
+    /// How my own lines should sound, by element id: the script's directions,
+    /// my notes about my character, and private notes that describe a voice.
+    func aims(in scene: ScriptScene) -> [Int: String] {
+        let directed = Delivery.notes(for: scene, marks: settings.marks ?? [], reactions: false, guesses: false)
+        let own = ownNotes(in: scene)
+        var aims: [Int: String] = [:]
+        for element in scene.elements where element.kind == .dialogue && element.speaker == settings.myCharacter {
+            let parts = [directed[element.id], own[element.id].flatMap { Emotion.describesVoice($0) ? $0 : nil }]
+            let aim = parts.compactMap { $0 }.joined(separator: ", ")
+            if !aim.isEmpty { aims[element.id] = aim }
+        }
+        return aims
     }
 
     /// Uses a newly installed engine if it is a step up.
@@ -292,12 +333,18 @@ final class AppModel: ObservableObject {
     /// Everything my partners say in the chosen scene.
     private func sceneRequests() -> [[SpeechRequest]] {
         guard takesDirection, let scene = chosenScene, let me = settings.myCharacter else { return [] }
-        let assigned = voiceAssignments(in: scene), notes = notes(for: scene)
-        return scene.elements.compactMap { element in
+        let assigned = voiceAssignments(in: scene), notes = notes(for: scene), reactions = reactions(in: scene)
+        let usual: [[SpeechRequest]] = scene.elements.compactMap { element in
             guard element.kind == .dialogue ? element.speaker != me : readDirections && mode == .fullScene,
                   let voice = assigned[element.speaker ?? ""]?.voice, voice.hasPrefix(NaturalVoices.prefix)
             else { return nil }
             return NaturalVoices.requests(for: say(element.spoken), voice: voice, rate: rate, note: notes[element.id])
+        }
+        return usual + scene.elements.flatMap { element -> [[SpeechRequest]] in
+            guard let others = reactions[element.id], let voice = assigned[element.speaker ?? ""]?.voice,
+                  voice.hasPrefix(NaturalVoices.prefix) else { return [] }
+            return others.sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { NaturalVoices.requests(for: say(element.spoken), voice: voice, rate: rate, note: $0.value) }
         }
     }
 
@@ -355,11 +402,15 @@ final class AppModel: ObservableObject {
         // The rehearsal records whatever is missing itself.
         stopRecording()
         let scene = script.scenes[settings.sceneID]
+        let listens = toneFeedback || (canReact && partnersReact)
+        if listens { tone?.warmUp() }
         let session = Rehearsal(
             scene: scene, me: me, voices: voiceAssignments(in: scene),
             notes: notes(for: scene), ownNotes: ownNotes(in: scene), sounds: settings.sounds ?? [:],
+            tone: listens ? tone : nil, reactions: reactions(in: scene),
             options: .init(cuesOnly: mode == .cuesOnly, readDirections: readDirections,
-                           hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate))
+                           hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate,
+                           givesFeedback: toneFeedback && tone != nil))
         rehearsal = session
         session.start(at: index)
     }

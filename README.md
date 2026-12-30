@@ -73,7 +73,7 @@ Mac.
 | [Qwen](https://github.com/QwenLM/Qwen3-TTS) | Acts each line. Twelve voices from child to seventies | 3.1 GB, Apple silicon |
 | [Ming](https://huggingface.co/inclusionAI/Ming-3.0-tts-0.5B) | Restrained emotion, five voices | 3 GB, Apple silicon |
 
-You can also install them with `sh setup-voices.sh`, adding `qwen` or `ming` for
+You can also install them with `sh setup-voices.sh`, adding `qwen`, `ming` or `listener` for
 those. They live in `~/Library/Application Support/SceneReader`. Recorded lines are kept in `~/Library/Caches/SceneReader`, so
 repeats start at once.
 
@@ -95,6 +95,23 @@ write a note next to it:
   the feeling itself; Kokoro and the Mac's voices can't take direction.
 
 Control-click a line to highlight it or hear it.
+
+### How your lines come across
+
+Install the **Tone Listener** (324 MB, Apple silicon) from a part's **My delivery**
+section or from Settings. It is
+[emotion2vec+](https://github.com/ddlBoJack/emotion2vec), and it runs on your Mac.
+
+- When a scene ends, a review lists your lines with the feeling each one gave, next
+  to what the script or your notes ask for. Press play to hear yourself. Notes about
+  volume and pace, such as "whispering" or "slowly", are compared with your other lines.
+- With Qwen, partners react: they answer an angry, sad, happy or frightened reading
+  differently from a plain one. **Record Part First** records those answers too, so it
+  takes longer. A line whose delivery note you wrote yourself always follows your note.
+
+It hears angry, sad, happy, afraid, disgusted, surprised or neutral, and nothing
+finer. Restrained acting often sounds neutral to it, and it can be wrong, so treat
+it as a second opinion. Recordings of you are deleted when you leave the rehearsal.
 
 ### Pronunciations
 

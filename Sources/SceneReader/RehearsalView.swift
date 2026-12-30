@@ -12,6 +12,9 @@ struct RehearsalView: View {
     @State private var controlsShown = true
     @State private var overControls = false
     @State private var hideTask: Task<Void, Never>?
+    @State private var showsReview = false
+
+    private var hasReview: Bool { rehearsal.options.givesFeedback && !rehearsal.takes.isEmpty }
 
     private var showControls: Bool {
         controlsShown || overControls || rehearsal.phase == .paused || rehearsal.phase == .finished
@@ -30,6 +33,10 @@ struct RehearsalView: View {
             }
             .onAppear { revealControls() }
             .onDisappear { hideTask?.cancel() }
+            .onChange(of: rehearsal.phase) { if rehearsal.phase == .finished, hasReview { showsReview = true } }
+            .sheet(isPresented: $showsReview) {
+                ReviewView(rehearsal: rehearsal, aims: model.aims(in: rehearsal.scene)).environment(\.colorScheme, .dark)
+            }
     }
 
     /// Lines dissolve before they reach the title and the buttons.
@@ -194,7 +201,13 @@ struct RehearsalView: View {
                     .animation(.easeOut(duration: 0.1), value: rehearsal.level)
                 Text("Your line")
             }
-        case .finished: pill { Label("End of scene", systemImage: "checkmark") }
+        case .finished:
+            if hasReview {
+                Button { showsReview = true } label: { pill { Label("How it came across", systemImage: "waveform") } }
+                    .buttonStyle(.plain)
+            } else {
+                pill { Label("End of scene", systemImage: "checkmark") }
+            }
         case .partner where rehearsal.isWaiting:
             pill {
                 ProgressView().controlSize(.small).colorScheme(.dark)
