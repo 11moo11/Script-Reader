@@ -373,6 +373,31 @@ public enum ScriptParser {
         return nil
     }
 
+    private static let dash = Pattern(#"(\s*)(?:-{2,}|—)(?:\s*(?:-{2,}|—))*(\s*)"#)
+    private static let evenDash = Pattern(#"\s+—\s+"#)
+    private static let anyDash = Pattern(#"\s*—\s*"#)
+    private static let spaceRun = Pattern(#"\s{2,}"#)
+    private static let spaceBefore = Pattern(#"\s+([!?;,)\]])"#)
+    private static let spaceAfter = Pattern(#"([(\[])\s+"#)
+
+    /// Typewriter habits and scanning slips made easier to read: "--" becomes
+    /// a dash, and stray spaces go.
+    static func tidy(_ text: String) -> String {
+        var t = dash.replace(text, with: "$1—$2")
+        // A dash with a space on one side only is meant to have none.
+        t = evenDash.replace(t, with: "\u{1}")
+        t = anyDash.replace(t, with: "—").replacingOccurrences(of: "\u{1}", with: " — ")
+        t = spaceRun.replace(t, with: " ")
+        t = spaceBefore.replace(t, with: "$1")
+        t = spaceAfter.replace(t, with: "$1")
+        return t.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The part of a line that is said, or a direction without its brackets.
+    public static func spoken(_ text: String, kind: ScriptElement.Kind) -> String {
+        kind == .dialogue ? spokenText(text) : text.trimmingCharacters(in: CharacterSet(charactersIn: "()[] "))
+    }
+
     private static func assemble(body: [SourceLine], cues: CueDetector, cast: [CastMember]) -> Script {
         var scenes: [ScriptScene] = []
         var elements: [ScriptElement] = []
@@ -389,24 +414,24 @@ public enum ScriptParser {
         var counts: [String: Int] = [:]
         var directionText: [String] = []
 
-        func emit(_ kind: ScriptElement.Kind, _ who: String?, _ text: String, _ spoken: String) {
-            elements.append(ScriptElement(id: nextID, kind: kind, speaker: who, text: text, spoken: spoken))
+        func emit(_ kind: ScriptElement.Kind, _ who: String?, _ text: String) {
+            let text = tidy(text)
+            elements.append(ScriptElement(id: nextID, kind: kind, speaker: who, text: text, spoken: spoken(text, kind: kind)))
             pages[nextID] = page
             nextID += 1
         }
         func flushDirection() {
             guard !direction.isEmpty else { return }
-            emit(.direction, nil, direction, direction.trimmingCharacters(in: CharacterSet(charactersIn: "()[] ")))
+            emit(.direction, nil, direction)
             directionText.append(direction)
             direction = ""
         }
         func flushSpeech() {
             guard !speech.isEmpty else { return }
-            let spoken = spokenText(speech)
-            if let who = speaker, spoken.contains(where: { $0.isLetter || $0.isNumber }) {
+            if let who = speaker, spokenText(speech).contains(where: { $0.isLetter || $0.isNumber }) {
                 if counts[who] == nil { order.append(who) }
                 counts[who, default: 0] += 1
-                emit(.dialogue, who, speech, spoken)
+                emit(.dialogue, who, speech)
             } else {
                 direction = join(direction, speech)
                 flushDirection()

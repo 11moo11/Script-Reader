@@ -22,8 +22,16 @@ struct ScriptSettings: Codable {
     var sceneVoices: [Int: [String: String]]?
     /// What I wrote in the margins.
     var marks: [ScriptMark]?
+    /// Lines I corrected.
+    var corrections: [Correction]?
     /// Whether the page about the whole play is showing instead of a scene.
     var showsWholePlay: Bool?
+
+    /// Keys saved by earlier versions, brought up to date.
+    mutating func loosenKeys() {
+        notes = notes.map { Dictionary($0.map { (ScriptMark.loosened($0.key), $0.value) }) { first, _ in first } }
+        for i in (marks ?? []).indices { marks?[i].loosenKey() }
+    }
 }
 
 enum PracticeMode: String, CaseIterable, Identifiable {
@@ -63,23 +71,19 @@ final class AppModel: ObservableObject {
     @AppStorage("rate") var rate = 1.0
     @AppStorage("toneFeedback") var toneFeedback = true
     @AppStorage("partnersReact") var partnersReact = true
-    @AppStorage("lastScript") private var lastScript = ""
+    /// The script as it was read, before my corrections.
+    private var original: Script?
     /// Hears how I say my lines, once installed. Started by the first rehearsal.
     @Published private(set) var tone = NaturalVoices.findListener()
     @AppStorage("onboarded") private(set) var onboarded = false
     /// The file that is open.
-    var scriptURL: URL? { script == nil || lastScript.isEmpty ? nil : URL(fileURLWithPath: lastScript) }
+    @Published private(set) var scriptURL: URL?
     /// Installed during a rehearsal, to switch to afterwards.
     private var newEngine: VoiceEngine?
 
     let previewSpeaker = Speaker()
 
-    init() {
-        refreshVoices()
-        if onboarded, !lastScript.isEmpty, FileManager.default.fileExists(atPath: lastScript) {
-            open(URL(fileURLWithPath: lastScript))
-        }
-    }
+    init() { refreshVoices() }
 
     func finishOnboarding() {
         onboarded = true
@@ -187,20 +191,64 @@ final class AppModel: ObservableObject {
             return
         }
         fileName = url.lastPathComponent
-        lastScript = url.path
         var saved = UserDefaults.standard.data(forKey: "settings:" + fileName)
             .flatMap { try? JSONDecoder().decode(ScriptSettings.self, from: $0) } ?? ScriptSettings()
+        saved.loosenKeys()
+        original = parsed
+        let parsed = Correction.apply(saved.corrections ?? [], to: parsed)
         if !parsed.scenes.indices.contains(saved.sceneID) { saved.sceneID = 0 }
         if !parsed.characters.contains(where: { $0.name == saved.myCharacter }) { saved.myCharacter = nil }
         self.backdrop = backdrop
         script = parsed
+        scriptURL = url
+        findNames(in: parsed)
+        settings = saved
+    }
+
+    private func findNames(in parsed: Script) {
         let checker = NSSpellChecker.shared
         names = Pronunciation.names(in: parsed) { word in
             checker.checkSpelling(of: word, startingAt: 0, language: "en", wrap: false,
                                   inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
         }
         suggestedNames = Pronunciation.otherNames(in: parsed, names: names)
-        settings = saved
+    }
+
+    // MARK: - Corrections
+
+    /// The line as it was read, if I corrected it.
+    func original(of element: ScriptElement) -> ScriptElement? {
+        guard let original, Correction.placed(settings.corrections ?? [], in: original)[element.id] != nil else { return nil }
+        return original.scenes.lazy.flatMap(\.elements).first { $0.id == element.id }
+    }
+
+    /// Changes what a line says and who says it. What it was read as undoes that.
+    func correct(_ element: ScriptElement, speaker: String?, text: String) {
+        guard let original, let script,
+              let read = original.scenes.lazy.flatMap(\.elements).first(where: { $0.id == element.id }),
+              let scene = script.scenes.first(where: { $0.elements.contains { $0.id == element.id } }) else { return }
+        let text = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        var changed = settings
+        let replaced = Correction.placed(changed.corrections ?? [], in: original)[element.id]
+        changed.corrections = (changed.corrections ?? []).filter { $0 != replaced }
+        if text != read.text || speaker != read.speaker {
+            changed.corrections?.append(Correction(of: read, speaker: speaker, text: text))
+        }
+        let corrected = Correction.apply(changed.corrections ?? [], to: original)
+        guard let new = corrected.scenes.lazy.flatMap(\.elements).first(where: { $0.id == element.id }) else { return }
+
+        // My notes stay with the line.
+        let mine = Set((marks(in: scene)[element.id] ?? []).map(\.id))
+        for i in (changed.marks ?? []).indices where mine.contains(changed.marks![i].id) { changed.marks?[i].move(to: new) }
+        let old = noteKey(element)
+        if let note = changed.notes?[old], noteKey(new) != old {
+            changed.notes?[noteKey(new)] = note
+            if !corrected.scenes.contains(where: { $0.elements.contains { noteKey($0) == old } }) { changed.notes?[old] = nil }
+        }
+        if !corrected.characters.contains(where: { $0.name == changed.myCharacter }) { changed.myCharacter = nil }
+        self.script = corrected
+        settings = changed
+        findNames(in: corrected)
     }
 
     private func saveSettings() {
@@ -216,7 +264,8 @@ final class AppModel: ObservableObject {
         suggestedNames = [:]
         backdrop = nil
         fileName = ""
-        lastScript = ""
+        original = nil
+        scriptURL = nil
         settings = ScriptSettings()
     }
 

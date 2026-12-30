@@ -162,6 +162,55 @@ private struct Bulbs: View {
     }
 }
 
+/// The stage as somewhere to put things: the room behind them, or the
+/// curtains in front.
+struct StageBackdrop: View, Animatable {
+    enum Layer { case room, curtains }
+
+    let layer: Layer
+    let began: Date
+    let isPaused: Bool
+    /// Where the lights point, from 0 to 1 across, and how firmly.
+    var aim = 0.5
+    var firmness = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let layout = StageLayout(floor: 0.62, standing: 0.70, curtain: 0.79, side: 0.09)
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(aim, firmness) }
+        set { (aim, firmness) = (newValue.first, newValue.second) }
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 24, paused: isPaused || reduceMotion)) { time in
+            Canvas { context, size in
+                let painter = StagePainter(
+                    size: size, time: time.date.timeIntervalSince(began), now: time.date, arrivals: [0: began, 1: began, 2: began],
+                    isStill: reduceMotion, isReady: false, layout: Self.layout, pieces: StagePainter.sky, aim: aim, firmness: firmness)
+                switch layer {
+                case .room: painter.paintSet(&context)
+                case .curtains: painter.paintCurtains(context)
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Heights as parts of the window's, and the width of each open curtain.
+struct StageLayout {
+    /// Where the back wall meets the floor.
+    var floor = 0.56
+    /// Where things stand.
+    var standing = 0.62
+    /// How far down the curtains reach.
+    var curtain = 0.70
+    var side = 0.17
+}
+
 /// Draws one moment of the stage.
 private struct StagePainter {
     struct Piece {
@@ -185,26 +234,40 @@ private struct StagePainter {
         Piece(symbol: "chair.fill", x: 0.45, size: 0.15, color: Color(red: 0.78, green: 0.56, blue: 0.36)),
     ]
 
+    /// Only what hangs, for a stage that is used for something else.
+    static let sky: [Piece] = [
+        Piece(symbol: "moon.stars.fill", x: 0.80, size: 0.09, color: Color(red: 0.98, green: 0.9, blue: 0.62), hangs: 0.17),
+        Piece(symbol: "cloud.fill", x: 0.20, size: 0.07, color: Color(red: 0.76, green: 0.82, blue: 0.92), hangs: 0.18),
+        Piece(symbol: "cloud.fill", x: 0.60, size: 0.045, color: Color(red: 0.62, green: 0.70, blue: 0.86), hangs: 0.16),
+    ]
+
     let size: CGSize
     let time: Double
     let now: Date
     let arrivals: [Int: Date]
     let isStill: Bool
     let isReady: Bool
+    var layout = StageLayout()
+    var pieces = Self.pieces
+    var aim = 0.5
+    var firmness = 0.0
 
     private var w: Double { size.width }
     private var h: Double { size.height }
-    /// Where the back wall meets the floor, and where the pieces stand.
-    private var floor: Double { h * 0.56 }
-    private var standing: Double { h * 0.62 }
+    private var floor: Double { h * layout.floor }
+    private var standing: Double { h * layout.standing }
 
     func paint(_ context: inout GraphicsContext) {
+        paintSet(&context)
+        paintCurtains(context)
+    }
+
+    func paintSet(_ context: inout GraphicsContext) {
         paintRoom(&context)
         paintLights(context)
-        for (i, piece) in Self.pieces.enumerated() { paint(piece, i, context) }
+        for (i, piece) in pieces.enumerated() { paint(piece, i, context) }
         paintStagehand(context)
         paintDust(context)
-        paintCurtains(context)
     }
 
     private func paintRoom(_ context: inout GraphicsContext) {
@@ -220,7 +283,7 @@ private struct StagePainter {
         var boards = Path()
         for i in -14...14 {
             boards.move(to: CGPoint(x: w / 2 + Double(i) * w * 0.045, y: floor))
-            boards.addLine(to: CGPoint(x: w / 2 + Double(i) * w * 0.085, y: h * 0.74))
+            boards.addLine(to: CGPoint(x: w / 2 + Double(i) * w * 0.085, y: h * (layout.curtain + 0.04)))
         }
         context.stroke(boards, with: .color(.black.opacity(0.22)), lineWidth: 1.5)
     }
@@ -228,7 +291,8 @@ private struct StagePainter {
     /// Two spotlights that wander, then meet in the middle.
     private func paintLights(_ context: GraphicsContext) {
         for side in [-1.0, 1.0] {
-            let wander = isReady || isStill ? 0 : sin(time * 0.6 + side) * 0.16 + side * 0.1
+            let roaming = isReady || isStill ? 0 : sin(time * 0.6 + side) * 0.16 + side * 0.1
+            let wander = roaming * (1 - firmness) + (aim - 0.5) * firmness
             let from = CGPoint(x: w * (0.5 + side * 0.36), y: -h * 0.05), to = w * (0.5 + wander)
             var beam = Path()
             beam.move(to: from)
@@ -239,7 +303,7 @@ private struct StagePainter {
             context.fill(beam, with: .linearGradient(Gradient(colors: [warm.opacity(0.30), warm.opacity(0.05)]),
                                                      startPoint: from, endPoint: CGPoint(x: to, y: standing)))
             context.fill(Path(ellipseIn: CGRect(x: to - w * 0.11, y: standing - h * 0.03, width: w * 0.22, height: h * 0.06)),
-                         with: .color(warm.opacity(isReady ? 0.32 : 0.18)))
+                         with: .color(warm.opacity(isReady ? 0.32 : 0.18 + 0.12 * firmness)))
         }
     }
 
@@ -288,7 +352,7 @@ private struct StagePainter {
         let rightwards = turn % 2 == 0, height = h * 0.15
         let along = t / crossing
         var context = context
-        context.translateBy(x: w * (rightwards ? along : 1 - along), y: h * 0.67 - abs(sin(t * 7)) * h * 0.012)
+        context.translateBy(x: w * (rightwards ? along : 1 - along), y: standing + h * 0.05 - abs(sin(t * 7)) * h * 0.012)
         context.rotate(by: .degrees(sin(t * 7) * 4))
         context.scaleBy(x: rightwards ? 1 : -1, y: 1)
         draw("figure.walk", Color(red: 0.06, green: 0.05, blue: 0.10), height: height, at: .zero, anchor: .bottom, in: context)
@@ -311,9 +375,9 @@ private struct StagePainter {
     }
 
     /// Velvet at both sides and along the top, closed at first.
-    private func paintCurtains(_ context: GraphicsContext) {
+    func paintCurtains(_ context: GraphicsContext) {
         let opening = isStill ? 1 : 1 - pow(1 - min(1, max(0, time - 0.3) / 1.6), 3)
-        let width = w * (0.5 - 0.33 * opening), folds = 7, bottom = h * 0.70
+        let width = w * (0.5 - (0.5 - layout.side) * opening), folds = 7, bottom = h * layout.curtain
         let light = Color(red: 0.78, green: 0.13, blue: 0.20), dark = Color(red: 0.36, green: 0.03, blue: 0.10)
         for side in [0.0, 1.0] {
             for i in 0..<folds {

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var library: Library
 
     var body: some View {
         Group {
@@ -20,7 +21,8 @@ struct ContentView: View {
             }
         }
         // Shared, so that it stays put when one of them follows the other.
-        .background { if model.rehearsal != nil || model.stage != nil { DarkTitleBar() } }
+        .background { if model.onboarded, model.script == nil || model.rehearsal != nil || model.stage != nil { DarkTitleBar() } }
+        .onChange(of: model.scriptURL) { if let url = model.scriptURL { library.remember(url) } }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard model.onboarded, model.rehearsal == nil, model.stage == nil, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -91,6 +93,7 @@ struct SetupView: View {
         .onChange(of: model.settings.genders) { sceneChanged() }
         .onChange(of: model.settings.sounds) { sceneChanged() }
         .onChange(of: model.settings.marks) { sceneChanged() }
+        .onChange(of: model.settings.corrections) { sceneChanged() }
         .onChange(of: model.partnersReact) { sceneChanged() }
     }
 

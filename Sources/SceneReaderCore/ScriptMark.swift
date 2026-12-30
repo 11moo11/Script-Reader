@@ -5,8 +5,8 @@ public struct ScriptMark: Codable, Equatable, Identifiable {
     public var id = UUID()
     /// The line it is next to. A script may be read a little differently after
     /// an update, so the words are kept too.
-    public let line: Int
-    public let key: String
+    public private(set) var line: Int
+    public private(set) var key: String
     /// Whom it directs, or nil if it is only for me.
     public var about: String?
     /// Empty for a line that is only highlighted.
@@ -22,7 +22,22 @@ public struct ScriptMark: Codable, Equatable, Identifiable {
         self.lasts = lasts
     }
 
-    public static func key(_ element: ScriptElement) -> String { "\(element.speaker ?? "")|\(element.spoken)" }
+    public static func key(_ element: ScriptElement) -> String { loosened("\(element.speaker ?? "")|\(element.spoken)") }
+
+    /// Only the letters and digits of what is said, so that a line is still
+    /// itself after its spaces and dashes change. Older keys had it all.
+    public static func loosened(_ key: String) -> String {
+        guard let bar = key.firstIndex(of: "|") else { return key }
+        return key[...bar] + key[bar...].lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    public mutating func loosenKey() { key = Self.loosened(key) }
+
+    /// Stays with a line whose words have changed.
+    public mutating func move(to element: ScriptElement) {
+        line = element.id
+        key = Self.key(element)
+    }
 
     /// The marks in a scene, by the id of the line they are next to now.
     public static func placed(_ marks: [ScriptMark], in scene: ScriptScene) -> [Int: [ScriptMark]] {

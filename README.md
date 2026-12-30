@@ -32,7 +32,7 @@ with its cover and name. Control-click one to rename it. Scans take a few second
 to read the first time; the result is kept, and new scripts are read while the
 productions are on screen.
 
-1. Click a production, or drop in any script (PDF or `.txt`).
+1. Click a production, or drop in any script (PDF or `.txt`). It joins the others.
 2. In **Full Production**, choose who you're playing, and check everyone's guessed
    gender and voice.
 3. Pick a part and **Start Rehearsal**.
@@ -96,6 +96,9 @@ write a note next to it:
   the feeling itself; Kokoro and the Mac's voices can't take direction.
 
 Control-click a line to highlight it or hear it.
+
+If a line was scanned or read wrong, click the pencil beside it to correct the words or
+who says them. The PDF isn't changed, and **Restore Original** undoes it.
 
 ### How your lines come across
 
