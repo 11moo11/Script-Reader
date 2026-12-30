@@ -97,8 +97,9 @@ write a note next to it:
 
 Control-click a line to highlight it or hear it.
 
-If a line was scanned or read wrong, click the pencil beside it to correct the words or
-who says them. The PDF isn't changed, and **Restore Original** undoes it.
+If a line was scanned or read wrong, double-click it to correct the words, or click
+the name above to change who says them. Return keeps the change and Escape drops it. The
+PDF isn't changed; control-click the line and choose **Restore Original Text** to undo it.
 
 ### How your lines come across
 

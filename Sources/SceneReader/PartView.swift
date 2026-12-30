@@ -128,7 +128,7 @@ struct PartView: View {
                 }
             }
             Button("Start Rehearsal") { model.prepareRehearsal() }
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(model.isCorrecting ? nil : .defaultAction)
                 .controlSize(.large)
                 .disabled(mine == 0)
         }

@@ -54,6 +54,8 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var settings = ScriptSettings() { didSet { saveSettings() } }
     @Published var rehearsal: Rehearsal?
+    /// Whether a line is being corrected, when Return belongs to its text.
+    @Published var isCorrecting = false
     @Published var voices: [Voice] = []
     /// Lines of the chosen scene recorded so far, for engines that need time.
     @Published private(set) var recorded: (done: Int, of: Int)?

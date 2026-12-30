@@ -10,13 +10,15 @@ struct ScriptPageView: View {
     @State private var hovered: Int?
     /// The line being corrected.
     @State private var correcting: Int?
+    /// When the last correction ended.
+    @State private var corrected = Date.distantPast
 
     var body: some View {
         let marks = model.marks(in: scene)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 4) {
                 if marks.isEmpty {
-                    Text("Click a line to write a note for yourself or about a character. The pencil fixes mistakes in the text.")
+                    Text("Click a line to write a note for yourself or about a character. Double-click one to correct it.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(.bottom, 10)
@@ -39,29 +41,26 @@ struct ScriptPageView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(background(marks, isHovered: hovered == element.id), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(alignment: .topTrailing) {
-                    Button { correcting = element.id } label: { Image(systemName: "pencil").padding(6).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .help("Correct this line")
-                        .accessibilityLabel("Correct this line")
-                        .opacity(hovered == element.id || correcting == element.id ? 1 : 0)
-                        .popover(isPresented: Binding(get: { correcting == element.id },
-                                                      set: { if !$0, correcting == element.id { correcting = nil } }),
-                                 arrowEdge: .bottom) {
-                            LineEditor(element: element) { correcting = nil }
-                        }
-                }
+                .background(background(marks, isHovered: hovered == element.id, isCorrecting: correcting == element.id), in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
-                .onTapGesture { editing = ScriptMark(at: element) }
+                .onTapGesture(count: 2) { correcting = element.id }
+                .onTapGesture {
+                    // The click that finishes a correction does nothing else.
+                    if correcting == nil, Date().timeIntervalSince(corrected) > 0.8 { editing = ScriptMark(at: element) }
+                }
                 .onHover { hovered = $0 ? element.id : hovered == element.id ? nil : hovered }
                 .contextMenu {
                     Button("Add Note…") { editing = ScriptMark(at: element) }
                     Button(highlight == nil ? "Highlight" : "Remove Highlight") {
                         if let highlight { model.remove(highlight) } else { model.save(ScriptMark(at: element)) }
                     }
-                    Button("Correct Text…") { correcting = element.id }
+                    Button("Correct Text") { correcting = element.id }
+                    if let original = model.original(of: element) {
+                        Button("Restore Original Text") {
+                            correcting = nil
+                            model.correct(element, speaker: original.speaker, text: original.text)
+                        }
+                    }
                     if element.kind == .dialogue {
                         Button("Hear This Line") { model.preview(element, in: scene) }
                     }
@@ -71,6 +70,7 @@ struct ScriptPageView: View {
                 }, arrowEdge: .trailing) { editor }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Adds a note")
+                .accessibilityAction(named: "Correct Text") { correcting = element.id }
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(marks.filter { !$0.text.isEmpty }) { mark in
                     Button { editing = mark } label: { MarkCard(mark: mark) }
@@ -91,13 +91,20 @@ struct ScriptPageView: View {
                 set: { if !$0, editing.map(matches) == true { editing = nil } })
     }
 
-    private func background(_ marks: [ScriptMark], isHovered: Bool) -> Color {
+    private func background(_ marks: [ScriptMark], isHovered: Bool, isCorrecting: Bool) -> Color {
+        if isCorrecting { return .accentColor.opacity(0.14) }
         if marks.contains(where: { $0.about == nil }) { return .yellow.opacity(0.22) }
         return isHovered ? .primary.opacity(0.05) : .clear
     }
 
     @ViewBuilder private func line(_ element: ScriptElement) -> some View {
-        if element.kind == .direction {
+        if correcting == element.id {
+            LineEditor(element: element) {
+                guard correcting == element.id else { return }
+                correcting = nil
+                corrected = Date()
+            }
+        } else if element.kind == .direction {
             Text(element.text).font(.system(.body, design: .serif)).italic().foregroundStyle(.secondary)
         } else {
             let isMine = element.speaker == model.settings.myCharacter
@@ -130,68 +137,107 @@ private struct MarkCard: View {
     }
 }
 
-/// Corrects what a line says, and who says it.
+/// A line being corrected where it stands. Return or a click elsewhere keeps
+/// the changes, and Escape drops them.
 struct LineEditor: View {
     @EnvironmentObject var model: AppModel
     let element: ScriptElement
     let close: () -> Void
-    @State private var text = ""
+    @State private var text: String
     @State private var speaker: String?
+    @State private var isCancelled = false
     @FocusState private var isWriting: Bool
 
-    /// A line needs something to say.
-    private var isUsable: Bool {
-        ScriptParser.spoken(text, kind: element.kind).contains { $0.isLetter || $0.isNumber }
+    init(element: ScriptElement, close: @escaping () -> Void) {
+        self.element = element
+        self.close = close
+        _text = State(initialValue: element.text)
+        _speaker = State(initialValue: element.speaker)
     }
 
     var body: some View {
-        let original = model.original(of: element)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
             if element.kind == .dialogue {
-                Picker("Said by", selection: $speaker) {
-                    ForEach(model.script?.characters ?? []) { Text($0.name).tag(String?.some($0.name)) }
-                }
-                .fixedSize()
-            }
-            TextField("Text", text: $text, axis: .vertical)
-                .labelsHidden()
-                .textFieldStyle(.roundedBorder)
-                .font(.system(.title3, design: .serif))
-                .lineLimit(2...14)
-                .focused($isWriting)
-                .onSubmit(save)
-            if let original {
-                Text("Read as: \(original.speaker.map { $0 + ": " } ?? "")\(original.text)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(4)
-            }
-            HStack {
-                if let original {
-                    Button("Restore Original") {
-                        model.correct(element, speaker: original.speaker, text: original.text)
-                        close()
+                Menu {
+                    Picker("Said by", selection: $speaker) {
+                        ForEach(model.script?.characters ?? []) { Text($0.name).tag(String?.some($0.name)) }
                     }
+                    .pickerStyle(.inline)
+                } label: {
+                    Text("\((speaker ?? "").uppercased()) \(Image(systemName: "chevron.up.chevron.down"))").font(.caption.bold())
                 }
-                Spacer()
-                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
-                Button("Save", action: save).keyboardShortcut(.defaultAction).disabled(!isUsable)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .foregroundStyle(Color.accentColor)
+                .help("Change who says this")
             }
+            TextField("Text of the line", text: $text, axis: .vertical)
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .font(element.kind == .dialogue ? .system(.title3, design: .serif) : .system(.body, design: .serif).italic())
+                .lineSpacing(element.kind == .dialogue ? 3 : 0)
+                .focused($isWriting)
+                .onSubmit(close)
+                .onExitCommand {
+                    isCancelled = true
+                    close()
+                }
         }
-        .padding(16)
-        .frame(width: 520)
-        .onAppear {
-            text = element.text
-            speaker = element.speaker
+        .background { ClickOutside(action: close).padding(.horizontal, -10).padding(.vertical, -6) }
+        .onAppear { model.isCorrecting = true }
+        .task {
+            // The click that opened this is still being handled, and would
+            // take the cursor away again.
+            try? await Task.sleep(for: .seconds(0.05))
             isWriting = true
+        }
+        .onChange(of: isWriting) { if !isWriting { close() } }
+        .onDisappear {
+            model.isCorrecting = false
+            save()
         }
     }
 
     private func save() {
-        guard isUsable else { return }
-        if text != element.text || speaker != element.speaker { model.correct(element, speaker: speaker, text: text) }
-        close()
+        // A line needs something to say.
+        guard !isCancelled, text != element.text || speaker != element.speaker,
+              ScriptParser.spoken(text, kind: element.kind).contains(where: { $0.isLetter || $0.isNumber }) else { return }
+        model.correct(element, speaker: speaker, text: text)
     }
+}
+
+/// Notices clicks in the window that aren't on it, which still do what they do.
+private struct ClickOutside: NSViewRepresentable {
+    let action: () -> Void
+
+    final class Watcher: NSView {
+        var action: () -> Void = {}
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                if let self, event.window === self.window,
+                   !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) { self.action() }
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) { view.action = action }
+    static func dismantleNSView(_ view: Watcher, coordinator: ()) { view.stop() }
 }
 
 /// Writes or changes one mark.
