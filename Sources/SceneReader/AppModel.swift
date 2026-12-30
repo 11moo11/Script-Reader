@@ -55,6 +55,8 @@ final class AppModel: ObservableObject {
     @Published var status: String?
     @Published var errorMessage: String?
     @Published var settings = ScriptSettings() { didSet { saveSettings() } }
+    /// What corrected lines were read as, by line.
+    private var originals: [Int: ScriptElement] = [:]
     @Published var rehearsal: Rehearsal?
     /// Whether a line is being corrected, when Return belongs to its text.
     @Published var isCorrecting = false
@@ -206,6 +208,7 @@ final class AppModel: ObservableObject {
         scriptURL = url
         findNames(in: parsed)
         settings = saved
+        findOriginals()
     }
 
     private func findNames(in parsed: Script) {
@@ -221,8 +224,15 @@ final class AppModel: ObservableObject {
 
     /// The line as it was read, if I corrected it.
     func original(of element: ScriptElement) -> ScriptElement? {
-        guard let original, Correction.placed(settings.corrections ?? [], in: original)[element.id] != nil else { return nil }
-        return original.scenes.lazy.flatMap(\.elements).first { $0.id == element.id }
+        originals[element.id]
+    }
+
+    /// Looked up once, since every line on screen asks for its own.
+    private func findOriginals() {
+        let placed = original.map { Correction.placed(settings.corrections ?? [], in: $0) } ?? [:]
+        guard let original, !placed.isEmpty else { return originals = [:] }
+        originals = Dictionary(uniqueKeysWithValues: original.scenes.flatMap(\.elements)
+            .filter { placed[$0.id] != nil }.map { ($0.id, $0) })
     }
 
     /// Changes what a line says and who says it. What it was read as undoes that.
@@ -251,6 +261,7 @@ final class AppModel: ObservableObject {
         if !corrected.characters.contains(where: { $0.name == changed.myCharacter }) { changed.myCharacter = nil }
         self.script = corrected
         settings = changed
+        findOriginals()
         findNames(in: corrected)
     }
 
@@ -269,6 +280,7 @@ final class AppModel: ObservableObject {
         palette = nil
         fileName = ""
         original = nil
+        originals = [:]
         scriptURL = nil
         settings = ScriptSettings()
     }

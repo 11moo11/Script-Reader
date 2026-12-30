@@ -9,7 +9,6 @@ struct ScriptPageView: View {
     let scene: ScriptScene
     /// The mark being written, which may not be saved yet.
     @State private var editing: ScriptMark?
-    @State private var hovered: Int?
     /// The line being corrected.
     @State private var correcting: Int?
     /// When the last correction ended.
@@ -20,7 +19,7 @@ struct ScriptPageView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(scene.elements) { row($0, marks[$0.id] ?? []).id($0.id) }
+                    ForEach(scene.elements) { row($0, marks[$0.id] ?? []) }
                 }
                 .padding(.horizontal, 28)
                 .padding(.vertical, 20)
@@ -48,14 +47,13 @@ struct ScriptPageView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(background(marks, isHovered: hovered == element.id, isCorrecting: correcting == element.id), in: RoundedRectangle(cornerRadius: 6))
+                .modifier(LineBackground(color: background(marks, isCorrecting: correcting == element.id)))
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { correcting = element.id }
                 .onTapGesture {
                     // The click that finishes a correction does nothing else.
                     if correcting == nil, Date().timeIntervalSince(corrected) > 0.8 { editing = ScriptMark(at: element) }
                 }
-                .onHover { hovered = $0 ? element.id : hovered == element.id ? nil : hovered }
                 .contextMenu {
                     Button("Add Note…") { editing = ScriptMark(at: element) }
                     Button(highlight == nil ? "Highlight" : "Remove Highlight") {
@@ -98,10 +96,10 @@ struct ScriptPageView: View {
                 set: { if !$0, editing.map(matches) == true { editing = nil } })
     }
 
-    private func background(_ marks: [ScriptMark], isHovered: Bool, isCorrecting: Bool) -> Color {
+    private func background(_ marks: [ScriptMark], isCorrecting: Bool) -> Color? {
         if isCorrecting { return theme.accent.opacity(0.14) }
         if marks.contains(where: { $0.about == nil }) { return .yellow.opacity(0.22) }
-        return isHovered ? .primary.opacity(0.05) : .clear
+        return nil
     }
 
     /// The text, with what I'm looking for marked, most of all where I am.
@@ -135,6 +133,19 @@ struct ScriptPageView: View {
                 found(in: element).font(.system(.title3, design: .serif)).lineSpacing(3)
             }
         }
+    }
+}
+
+/// Shows which line the pointer is on, without drawing the others again as
+/// they scroll past it.
+private struct LineBackground: ViewModifier {
+    let color: Color?
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(color ?? (isHovered ? .primary.opacity(0.05) : .clear), in: RoundedRectangle(cornerRadius: 6))
+            .onHover { isHovered = $0 }
     }
 }
 

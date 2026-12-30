@@ -50,7 +50,7 @@ final class LineSearchTests: XCTestCase {
         NORA: The bank is closed.
         HELMER: Not to me.
         """.components(separatedBy: .newlines).map { SourceLine($0) })
-        let lines = LineSearch("the bank").lines(in: script).map { hit in
+        let lines = LineSearch("the bank").lines(in: LineSearch.Index(script)).map { hit in
             script.scenes[hit.scene].elements.first { $0.id == hit.line }!.speaker
         }
         XCTAssertEqual(lines, ["Helmer", "Nora"])

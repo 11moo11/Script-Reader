@@ -26,11 +26,32 @@ public struct LineSearch: Equatable, Sendable {
         return found
     }
 
+    /// A play made ready to be searched again with every letter typed.
+    public struct Index: Sendable {
+        fileprivate let lines: [(scene: Int, line: Int, plain: [UInt8])]
+
+        public init(_ script: Script) {
+            lines = script.scenes.enumerated().flatMap { i, scene in
+                scene.elements.map { (i, $0.id, Array(String(LineSearch.plain($0.text).map(\.0)).utf8)) }
+            }
+        }
+    }
+
     /// The lines of a play that match, in order.
-    public func lines(in script: Script) -> [(scene: Int, line: Int)] {
+    public func lines(in index: Index) -> [(scene: Int, line: Int)] {
         guard !isEmpty else { return [] }
-        return script.scenes.enumerated().flatMap { i, scene in
-            scene.elements.filter { !ranges(in: $0.text).isEmpty }.map { (i, $0.id) }
+        let wanted = Array(String(wanted).utf8)
+        return index.lines.filter { Self.contains($0.plain, wanted) }.map { ($0.scene, $0.line) }
+    }
+
+    private static func contains(_ text: [UInt8], _ wanted: [UInt8]) -> Bool {
+        guard text.count >= wanted.count else { return false }
+        return text.withUnsafeBufferPointer { text in
+            wanted.withUnsafeBufferPointer { wanted in
+                (0...(text.count - wanted.count)).contains { start in
+                    text[start] == wanted[0] && !wanted.indices.contains { text[start + $0] != wanted[$0] }
+                }
+            }
         }
     }
 
