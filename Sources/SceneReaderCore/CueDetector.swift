@@ -46,7 +46,8 @@ struct CueDetector {
         "YES", "NO", "OH", "WELL", "WHAT", "WHY", "HOW", "NOW", "ME", "IT", "SO", "SIR",
         "MADAM", "HERE", "THERE", "GOOD", "NOT", "BUT", "AND", "YOU", "HIM", "HER", "THEM",
         "THAT", "THIS", "DONE", "TRUE", "NEVER", "PLEASE", "THANKS", "INDEED", "COME", "GO",
-        "STOP", "RIGHT", "NOTHING", "LORD", "AY", "FAREWELL", "ADIEU", "SURE", "FINE",
+        "STOP", "RIGHT", "NOTHING", "OK", "OKAY", "YEAH", "HELP", "FIRE", "WAIT", "LOOK", "HEY", "HELLO",
+        "QUIET", "ENOUGH", "GOD", "DAMN", "IS", "ARE", "MY", "GET", "OUT", "LET", "EVERYBODY", "ALWAYS", "LORD", "AY", "FAREWELL", "ADIEU", "SURE", "FINE",
     ]
 
     private var accepted: Set<Style> = []
@@ -60,7 +61,9 @@ struct CueDetector {
 
     static func displayName(_ key: String) -> String {
         key.lowercased().split(separator: " ").map { word in
-            word.split(separator: "-", omittingEmptySubsequences: false)
+            // "Child II", not "Child Ii".
+            if ["ii", "iii", "iv", "vi", "vii", "viii", "ix"].contains(word) { return word.uppercased() }
+            return word.split(separator: "-", omittingEmptySubsequences: false)
                 .map { $0.prefix(1).uppercased() + $0.dropFirst() }
                 .joined(separator: "-")
         }.joined(separator: " ")
@@ -128,8 +131,12 @@ struct CueDetector {
                     let target = known ? name : (full.count == 1 ? full[0].name : name)
                     names[name] = Self.displayName(target)
                 case .period:
-                    // A single "OK." is more likely speech than a character.
-                    if n >= 2 || known { names[name] = Self.displayName(name) }
+                    // Capitals mark a speaker even if they speak only once,
+                    // but a single "OH, NO." is more likely a shout.
+                    let words = name.split(separator: " ").map(String.init)
+                    if n >= 2 || known || (words.count <= 3 && !words.contains(where: Self.sentenceWords.contains)) {
+                        names[name] = Self.displayName(name)
+                    }
                 default:
                     if n >= 2 || known || name.split(separator: " ").count <= 2 {
                         names[name] = Self.displayName(name)
@@ -137,16 +144,52 @@ struct CueDetector {
                 }
             }
         }
+        mergeVariants(count: { name in tally.values.reduce(0) { $0 + ($1[name] ?? 0) } },
+                      inCast: { castKeys.contains($0) })
     }
 
-    func cue(for line: String) -> Cue? {
+    private static let relations: Set<String> = [
+        "AUNT", "UNCLE", "COUSIN", "GRANDMA", "GRANDPA", "SISTER", "BROTHER", "MISS", "MISTER",
+        "SIR", "LADY", "LORD", "KING", "QUEEN", "PRINCE", "PRINCESS", "CAPTAIN", "DOCTOR", "FATHER", "MOTHER",
+    ]
+
+    /// Treats a rare variant of a common name as the same person:
+    /// "PAVE L" is PAVEL, and "AUNT VERA" is VERA.
+    private mutating func mergeVariants(count: (String) -> Int, inCast: (String) -> Bool) {
+        for name in names.keys where name.contains(" ") && !inCast(name) {
+            let n = count(name)
+            let joined = name.replacingOccurrences(of: " ", with: "")
+            if let display = names[joined], count(joined) > n { names[name] = display; continue }
+            let words = name.split(separator: " ").map(String.init)
+            guard words.count == 2, Self.relations.contains(words[0]),
+                  let display = names[words[1]], count(words[1]) > n else { continue }
+            // "UNCLE TOM" and "COUSIN TOM" could be two people.
+            let titled = names.keys.filter { $0.hasSuffix(" " + words[1]) }
+            if titled.count == 1 { names[name] = display }
+        }
+    }
+
+    private static let damaged = Pattern(
+        #"^[^\p{L}(\[]{0,3}(\p{Lu}[\p{Lu}'\-]+(?:\s\p{Lu}+)?)(?:\s?[,;„"°*^_0-9•]{1,2}\s*|\s*(\([^)]*\))\s*(?=$|["'\p{Lu}]))((?:["']?\p{Lu}(?![\p{Lu}]).*)?)$"#)
+
+    /// A known name in capitals whose period was misread: "IRENA, You must go",
+    /// "IRENA0 We'll find a place", or "ERIKA (calling) Raja!".
+    private func damagedCue(for line: String) -> Cue? {
+        guard accepted.contains(.period) || accepted.contains(.colon),
+              let g = Self.damaged.groups(line), let name = names[Self.key(g[1])],
+              !g[2].isEmpty || !g[3].isEmpty else { return nil }
+        return Cue(name: name, rest: (g[2] + " " + g[3]).trimmingCharacters(in: .whitespaces), style: .period, raw: line)
+    }
+
+    /// `strict` ignores damaged names, for text inside a stage direction.
+    func cue(for line: String, strict: Bool = false) -> Cue? {
         for var c in Self.candidates(line) where accepted.contains(c.style) {
             if let display = names[c.name] {
                 c.name = display
                 return c
             }
         }
-        return nil
+        return strict ? nil : damagedCue(for: line)
     }
 
     func castMember(for display: String, in cast: [ScriptParser.CastMember]) -> ScriptParser.CastMember? {

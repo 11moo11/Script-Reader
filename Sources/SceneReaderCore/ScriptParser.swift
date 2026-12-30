@@ -13,7 +13,7 @@ public enum ScriptParser {
 
     public static func parse(_ input: [SourceLine]) -> Script {
         let cleaned = clean(input)
-        let (cast, rest) = extractCast(cleaned)
+        let (cast, rest) = extractCast(repairNumberedNames(cleaned))
         let body = joinWrappedCues(dropBackMatter(rest))
         let cues = CueDetector(body: body, cast: cast)
         return assemble(body: body, cues: cues, cast: cast)
@@ -254,6 +254,34 @@ public enum ScriptParser {
 
     // MARK: - Tidying the body
 
+    private static let numberedName = Pattern(
+        #"^[^\p{L}(\[]{0,3}(\p{Lu}[\p{Lu}'\-]+)\s+([IVXHETLl1nmiu]{1,4})c?(?=\s*(?:[.:,(\[]|$)|\s+I\b|\s+I')(.*)$"#)
+    /// How text recognition misreads the serifs of II and III.
+    private static let misreadNumerals: [String: String] = [
+        "n": "II", "H": "II", "ii": "II", "ll": "II", "11": "II", "U": "II", "u": "II", "Il": "II", "lI": "II",
+        "m": "III", "in": "III", "ni": "III", "iii": "III", "HI": "III", "IH": "III", "EH": "III", "IE": "III",
+        "EI": "III", "ffl": "III", "Ill": "III", "111": "III", "l": "I", "1": "I", "i": "I",
+    ]
+
+    /// Mends scanned names in a numbered group, so that "CHILD n." and
+    /// "CHILD HI." become "CHILD II." and "CHILD III.".
+    static func repairNumberedNames(_ lines: [SourceLine]) -> [SourceLine] {
+        let roman: Set<String> = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+        var found: [String: Set<String>] = [:]
+        for line in lines {
+            if let g = numberedName.groups(line.text), roman.contains(g[2]) { found[g[1], default: []].insert(g[2]) }
+        }
+        return lines.map { line in
+            guard let g = numberedName.groups(line.text), (found[g[1]]?.count ?? 0) >= 2,
+                  let numeral = roman.contains(g[2]) ? g[2] : misreadNumerals[g[2]] else { return line }
+            var line = line
+            let rest = g[3]
+            let separated = rest.isEmpty || !rest.hasPrefix(" ") || rest.trimmingCharacters(in: .whitespaces).hasPrefix("(")
+            line.text = g[1] + " " + numeral + (separated ? "" : ".") + rest
+            return line
+        }
+    }
+
     private static let theEnd = Pattern(
         #"^[\W_]*(?:the\s+end|end\s+of\s+(?:the\s+)?play|finis)[\W_]*$"#, caseInsensitive: true)
 
@@ -265,7 +293,7 @@ public enum ScriptParser {
     }
 
     private static let openCue = Pattern(#"^\p{Lu}[\p{Lu}'\-.]+(?:\s+[\p{Lu}\d][\p{Lu}'\-.]*){0,3}\s*\([^)]*$"#)
-    private static let closedCue = Pattern(#"^[^(]*\([^)]*\)\s*(?:[.:]|$)"#)
+    private static let closedCue = Pattern(#"^[^(]*\([^)]*\)\s*(?:[.:]|$|["']?\p{Lu})"#)
 
     /// Rejoins "NORA (crossing to the" / "stove). Good morning." so that the
     /// speaker is recognised.
@@ -423,7 +451,7 @@ public enum ScriptParser {
             if depth > 0 {
                 // "(She sits.) Come here": the words after a direction that
                 // interrupts a speech still belong to the speaker.
-                if speech.isEmpty, speaker != nil, cues.cue(for: t) == nil,
+                if speech.isEmpty, speaker != nil, cues.cue(for: t, strict: true) == nil,
                    let close = closingIndex(t, depth: depth) {
                     let after = t[t.index(after: close)...].trimmingCharacters(in: .whitespaces)
                     if after.contains(where: \.isLetter) {
@@ -438,7 +466,7 @@ public enum ScriptParser {
                 if speech.isEmpty { direction = join(direction, t) } else { speech = join(speech, t) }
                 if depth <= 0 { depth = 0; flushDirection() }
                 // A runaway unclosed bracket must not swallow the script.
-                if cues.cue(for: t) != nil { depth = 0 }
+                if cues.cue(for: t, strict: true) != nil { depth = 0 }
                 continue
             }
             if let cue = cues.cue(for: t) {

@@ -71,6 +71,57 @@ final class SceneTests: XCTestCase {
                                "Anna|Come here.", "Ben|No."])
     }
 
+    private func spoken(_ text: String) -> [String] {
+        ScriptParser.parse(text).scenes.flatMap(\.elements).filter { $0.kind == .dialogue }
+            .map { "\($0.speaker!)|\($0.spoken)" }
+    }
+
+    func testNameInCapitalsUsedOnceIsASpeaker() {
+        XCTAssertEqual(spoken("""
+        FATHER. I was delayed by your Aunt Vera.
+        AUNT VERA. I knew I would be blamed.
+        VERA. It's true.
+        FATHER. Quite.
+        OH NO. The bread!
+        VERA. Burnt.
+        PORTER. Sixpence.
+        """), ["Father|I was delayed by your Aunt Vera.", "Vera|I knew I would be blamed.", "Vera|It's true.",
+               "Father|Quite. OH NO. The bread!", "Vera|Burnt.", "Porter|Sixpence."])
+    }
+
+    func testScanDamagedNames() {
+        XCTAssertEqual(spoken("""
+        IRENA. Come in.
+        PAVEL. Thank you.
+        IRENA, You must go along now.
+        PAVE L   . Must I?
+        IRENA0 We'll find a place.
+        PAVEL (calling out
+        across the dark. ) Where?
+        IRENA. Here, by
+        Pavel, I think.
+        PAVEL. Good.
+        IRENA (turning away. )
+        Come along.
+        """), ["Irena|Come in.", "Pavel|Thank you.", "Irena|You must go along now.", "Pavel|Must I?",
+               "Irena|We'll find a place.", "Pavel|Where?", "Irena|Here, by Pavel, I think.", "Pavel|Good.",
+               "Irena|Come along."])
+    }
+
+    func testScanDamagedNumbers() {
+        XCTAssertEqual(spoken("""
+        CHILD I. One.
+        CHILD n. Two.
+        "CHILD EH. Three!
+        CHILD IVc I'm four.
+        CHILD II. Two again.
+        CHILD m.
+        Three again.
+        CHILD IV. Four again.
+        """), ["Child I|One.", "Child II|Two.", "Child III|Three!", "Child IV|I'm four.",
+               "Child II|Two again.", "Child III|Three again.", "Child IV|Four again."])
+    }
+
     func testFrontAndBackMatterAndAlternatingHeadersAreDropped() {
         var lines = [SourceLine("All rights reserved."), SourceLine("CHARACTERS"),
                      SourceLine("ANNA a baker"), SourceLine("BEN her brother")]
