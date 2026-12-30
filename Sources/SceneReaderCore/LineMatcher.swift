@@ -94,6 +94,20 @@ public struct LineMatcher {
         return row[b.count]
     }
 
+    /// How many words two transcripts have in common, in the same order.
+    static func sharedWords(_ a: [String], _ b: [String]) -> Int {
+        var row = Array(repeating: 0, count: b.count + 1)
+        for x in a {
+            var diagonal = 0
+            for (j, y) in b.enumerated() {
+                let above = row[j + 1]
+                row[j + 1] = similarity(x, y) > 0 ? diagonal + 1 : max(above, row[j])
+                diagonal = above
+            }
+        }
+        return row[b.count]
+    }
+
     public func match(_ transcript: String) -> Result {
         let said = Self.tokenize(transcript)
         let n = tokens.count, m = said.count
@@ -225,35 +239,49 @@ public struct LineMatcher {
     }
 }
 
-/// The speech recognizer can restart its transcript after a pause. This keeps
-/// the earlier part so the line is still matched as a whole.
+/// The speech recognizer often restarts its transcript after a pause. This
+/// keeps the earlier part so the line is still matched as a whole.
 public struct TranscriptAccumulator {
-    private var committed = ""
+    private var committed: [String] = []
     private var current = ""
+    /// The recognizer said that what comes next is a new utterance.
+    private var hasEnded = false
 
     public init() {}
 
     public var text: String {
-        [committed, current].filter { !$0.isEmpty }.joined(separator: " ")
+        (committed + [current]).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    public mutating func update(_ partial: String) {
+    /// `ends` when the recognizer marks this as the end of an utterance.
+    public mutating func update(_ partial: String, ends: Bool = false) {
         if partial.isEmpty { return }
-        let old = LineMatcher.tokenize(current), new = LineMatcher.tokenize(partial)
-        if old.count >= 3, new.count * 2 < old.count, new.first != old.first {
-            commit()
+        if partial != current {
+            let old = LineMatcher.tokenize(current), new = LineMatcher.tokenize(partial)
+            if hasEnded || Self.isRestart(new, after: old) { commit() }
+            // It was no restart after all if the earlier words come back. Not
+            // for a few words, which the actor may well say twice.
+            if let last = committed.last.map(LineMatcher.tokenize), last.count >= 4, new.starts(with: last) {
+                committed.removeLast()
+            }
+            current = partial
+            hasEnded = false
         }
-        current = partial
+        if ends { hasEnded = true }
+    }
+
+    /// Whether `new` can't be `old` with some words added or heard better.
+    private static func isRestart(_ new: [String], after old: [String]) -> Bool {
+        if old.count >= 3, new.count * 2 < old.count { return true }
+        return LineMatcher.sharedWords(old, new) * 2 < min(old.count, new.count)
     }
 
     /// Call when one recognition request ends and another begins.
     public mutating func commit() {
-        committed = text
+        if !current.isEmpty { committed.append(current) }
         current = ""
+        hasEnded = false
     }
 
-    public mutating func reset() {
-        committed = ""
-        current = ""
-    }
+    public mutating func reset() { self = TranscriptAccumulator() }
 }

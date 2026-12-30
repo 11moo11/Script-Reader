@@ -219,4 +219,51 @@ final class MatcherTests: XCTestCase {
         a.update("the question")
         XCTAssertEqual(a.text, "to be or not to be that is the question")
     }
+
+    /// Feeds in what the recognizer reports, and checks that no word of the
+    /// line is forgotten once a pause has passed.
+    private func hears(_ line: String, _ partials: [String], ends: Set<Int> = [], file: StaticString = #filePath, at: UInt = #line) {
+        let matcher = LineMatcher(line: line)
+        var a = TranscriptAccumulator(), before = Set<Int>()
+        for (i, partial) in partials.enumerated() {
+            a.update(partial, ends: ends.contains(i))
+            let heard = matcher.match(a.text).heard
+            XCTAssertTrue(before.isSubset(of: heard), "\"\(partial)\" lost words: \(a.text)", file: file, line: at)
+            before = heard
+        }
+        XCTAssertEqual(before.count, matcher.words.count, a.text, file: file, line: at)
+    }
+
+    func testPauseKeepsFirstHalf() {
+        // The rest arrives several words at once.
+        hears("I have not seen her. Nobody came to the gate.",
+              ["I have", "I have not seen her", "nobody came to", "nobody came to the gate"])
+        // Only a word or two came before the pause.
+        hears("Father, nobody came to the gate.", ["Father", "nobody", "nobody came to the gate"])
+        hears("Go away. Nobody came.", ["Go", "Go away", "nobody", "nobody came"])
+        // Both halves begin with the same word.
+        hears("I told her to wait. I never saw her.",
+              ["I told her", "I told her to wait", "I", "I never", "I never saw her"])
+        // Two pauses.
+        hears("Wait here. Say nothing. Trust me now.",
+              ["Wait here", "say", "say nothing", "trust me", "trust me now"])
+        // Only the recognizer can tell these apart.
+        hears("No. No, I will not.", ["No", "No I", "No I will not"], ends: [0])
+    }
+
+    func testAccumulatorFollowsRevisions() {
+        var a = TranscriptAccumulator()
+        for partial in ["I", "I half", "I have knots", "I have not seen", "I have not seen her"] { a.update(partial) }
+        XCTAssertEqual(a.text, "I have not seen her")
+        // The whole transcript comes back after a restart.
+        a.update("nobody")
+        a.update("I have not seen her nobody came")
+        XCTAssertEqual(a.text, "I have not seen her nobody came")
+        // The same result again after its end isn't something new.
+        a.update("I have not seen her nobody came", ends: true)
+        a.update("I have not seen her nobody came", ends: true)
+        XCTAssertEqual(a.text, "I have not seen her nobody came")
+        a.reset()
+        XCTAssertEqual(a.text, "")
+    }
 }

@@ -199,17 +199,19 @@ final class Listener {
         task = recognizer.recognitionTask(with: new) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal ?? false
+            // Comes with the last result before a pause.
+            let ends = result?.speechRecognitionMetadata != nil
             DispatchQueue.main.async {
-                self?.handle(id: id, text: text, isFinal: isFinal, error: error)
+                self?.handle(id: id, text: text, ends: ends, isFinal: isFinal, error: error)
             }
         }
     }
 
-    private func handle(id: Int, text: String?, isFinal: Bool, error: Error?) {
+    private func handle(id: Int, text: String?, ends: Bool, isFinal: Bool, error: Error?) {
         guard id == generation, listening else { return }
         if let text, !text.isEmpty {
             failures = 0
-            accumulator.update(text)
+            accumulator.update(text, ends: ends)
             onTranscript?(accumulator.text)
         }
         guard isFinal || error != nil else { return }

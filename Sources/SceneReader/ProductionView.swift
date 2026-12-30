@@ -183,6 +183,7 @@ private struct CharacterRow: View {
                 Button { model.preview(character.name) } label: { Image(systemName: "play.fill") }
                     .help("Hear \(character.name)")
             }
+            pitch
             ForEach(words, id: \.self) { word in
                 HStack {
                     Text(words.count == 1 && others.isEmpty ? "Sounds like" : "\(word) sounds like").foregroundStyle(.secondary)
@@ -209,6 +210,33 @@ private struct CharacterRow: View {
             otherNames
         }
         .padding(.vertical, 2)
+    }
+
+    /// Let go of the slider to hear it.
+    private var pitch: some View {
+        let semitones = model.pitch(of: character.name)
+        return HStack {
+            Text("Pitch").foregroundStyle(.secondary)
+            Slider(value: Binding(get: { semitones }, set: { model.setPitch(($0 * 2).rounded() / 2, for: character.name) }),
+                   in: PitchShift.range) { Text("Pitch of \(character.name)") }
+                minimumValueLabel: { Text("Lower").foregroundStyle(Color.secondary) }
+                maximumValueLabel: { Text("Higher").foregroundStyle(Color.secondary) }
+                onEditingChanged: { if !$0 { model.preview(character.name) } }
+                .labelsHidden()
+                .font(.callout)
+                .frame(width: 280)
+            Text(semitones == 0 ? "Normal" : semitones.formatted(.number.sign(strategy: .always())))
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            if semitones != 0 {
+                Button("Reset") { model.setPitch(0, for: character.name) }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(theme.accent)
+                    .font(.callout)
+            }
+        }
+        .help("In semitones. This changes the pitch everywhere in the play.")
     }
 
     /// Adds what the others call them, which may not be their name in the script.

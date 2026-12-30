@@ -20,6 +20,8 @@ struct ScriptSettings: Codable {
     var offStage: [String]?
     /// Voices put on for one part only, by scene and character.
     var sceneVoices: [Int: [String: String]]?
+    /// How much higher or lower than their voice characters speak, in semitones.
+    var pitches: [String: Double]?
     /// What I wrote in the margins.
     var marks: [ScriptMark]?
     /// Lines I corrected.
@@ -291,6 +293,15 @@ final class AppModel: ObservableObject {
         settings.genders[character.name] ?? character.gender
     }
 
+    /// How much higher a character speaks than their voice does, in semitones.
+    func pitch(of name: String) -> Double { settings.pitches?[name] ?? 0 }
+
+    func setPitch(_ semitones: Double, for name: String) {
+        guard semitones != pitch(of: name) else { return }
+        settings.pitches = (settings.pitches ?? [:]).merging([name: semitones]) { $1 }
+        if semitones == 0 { settings.pitches?[name] = nil }
+    }
+
     /// The voice a character has in one scene only, if this engine has it.
     func sceneVoice(of name: String, in scene: ScriptScene) -> String? {
         settings.sceneVoices?[scene.id]?[name].flatMap { id in voices.contains { $0.id == id } ? id : nil }
@@ -314,8 +325,14 @@ final class AppModel: ObservableObject {
         for (name, voice) in settings.voices where voices.contains(where: { $0.id == voice }) {
             result[name] = (voice, 1)
         }
+        for (name, semitones) in settings.pitches ?? [:] {
+            result[name]?.pitch *= PitchShift.multiplier(semitones: semitones)
+        }
         if let scene {
-            for name in scene.speakers { if let voice = sceneVoice(of: name, in: scene) { result[name] = (voice, 1) } }
+            // The pitch was chosen for their usual voice.
+            for name in scene.speakers {
+                if let voice = sceneVoice(of: name, in: scene), voice != result[name]?.voice { result[name] = (voice, 1) }
+            }
         }
         if NaturalVoices.client != nil, let narrator = NaturalVoices.engine.narrator {
             result[""] = (NaturalVoices.prefix + narrator, 1)

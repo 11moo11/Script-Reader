@@ -140,7 +140,7 @@ enum VoiceCatalog {
     }
 
     /// Gives each character a voice of the right gender, sharing as little as
-    /// possible. Shared voices get a different pitch.
+    /// possible. Shared system voices get a different pitch.
     static func assign(_ characters: [(name: String, gender: Gender)], from voices: [Voice])
         -> [String: (voice: String, pitch: Float)] {
         let natural = voices.filter(\.isNatural)
@@ -157,7 +157,8 @@ enum VoiceCatalog {
             if pool.isEmpty { pool = age }
             // `pool` is ordered best first, so ties go to the better voice.
             guard let voice = pool.min(by: { used[$0.id, default: 0] < used[$1.id, default: 0] }) else { continue }
-            let pitches: [Float] = [1.0, 0.95, 1.05]
+            // A natural voice is best left as it is, unless the user says otherwise.
+            let pitches: [Float] = voice.isNatural ? [1] : [1.0, 0.95, 1.05]
             result[character.name] = (voice.id, pitches[used[voice.id, default: 0] % pitches.count])
             used[voice.id, default: 0] += 1
         }
@@ -178,6 +179,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     private var completion: (() -> Void)?
     private var playing: SpeechRequest?
     private var rate = 1.0
+    private var pitch: Float = 1
     /// Where the system voice has got to.
     private var spokenTo = 0
     /// Changes on every stop, to ignore audio that arrives too late.
@@ -188,7 +190,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         synthesizer.delegate = self
     }
 
-    /// `rate` is relative to normal speed (1.0). `pitch` only affects system voices.
+    /// `rate` is relative to normal speed (1.0), and `pitch` to the voice's own.
     func speak(_ text: String, voice: String?, pitch: Float = 1, rate: Double = 1, note: String? = nil,
                completion: (() -> Void)? = nil) {
         stop()
@@ -196,6 +198,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         if let voice, voice.hasPrefix(NaturalVoices.prefix), NaturalVoices.client != nil {
             remaining = NaturalVoices.requests(for: text, voice: voice, rate: rate, note: note)
             self.rate = NaturalVoices.engine.takesDirection ? rate : 1
+            self.pitch = pitch
             playNext()
         } else {
             speakWithSystem(text, voice: voice, pitch: pitch, rate: rate)
@@ -245,28 +248,43 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         let request = remaining.removeFirst()
         let requested = turn
         if client.missing([request]) > 0 { onWaiting?(true) }
+        let pitch = pitch
         client.synthesize(request) { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self, requested == self.turn else { return }
-                self.onWaiting?(false)
-                do {
-                    let player = try AVAudioPlayer(contentsOf: result.get())
-                    player.delegate = self
-                    player.enableRate = true
-                    player.rate = Float(self.rate)
-                    self.player = player
-                    self.playing = request
-                    guard player.play() else { throw VoiceError(message: "The audio wouldn't play.") }
-                    // Get the next sentence ready while this one plays.
-                    if let next = self.remaining.first { client.synthesize(next) { _ in } }
-                } catch {
-                    // Carry on with the Mac's voice rather than stalling the scene.
-                    self.onProblem?(error.localizedDescription)
-                    let rest = ([request] + self.remaining).map(\.text).joined(separator: " ")
-                    self.remaining = []
-                    self.speakWithSystem(rest, voice: nil, pitch: 1, rate: request.speed * self.rate)
-                }
+            // Not on the client's queue, which has the next lines to record.
+            DispatchQueue.global(qos: .userInitiated).async {
+                let sound = result.flatMap { file in Result { try Self.player(for: file, pitch: pitch) } }
+                DispatchQueue.main.async { self?.play(sound, of: request, turn: requested) }
             }
+        }
+    }
+
+    /// The pitch is changed when playing, so that nothing is recorded again.
+    private static func player(for file: URL, pitch: Float) throws -> AVAudioPlayer {
+        guard pitch != 1, let shifted = try? PitchShift.render(file, pitch: pitch) else {
+            return try AVAudioPlayer(contentsOf: file)
+        }
+        return try AVAudioPlayer(data: shifted)
+    }
+
+    private func play(_ sound: Result<AVAudioPlayer, Error>, of request: SpeechRequest, turn requested: Int) {
+        guard requested == turn else { return }
+        onWaiting?(false)
+        do {
+            let player = try sound.get()
+            player.delegate = self
+            player.enableRate = true
+            player.rate = Float(rate)
+            self.player = player
+            playing = request
+            guard player.play() else { throw VoiceError(message: "The audio wouldn't play.") }
+            // Get the next sentence ready while this one plays.
+            if let next = remaining.first { NaturalVoices.client?.synthesize(next) { _ in } }
+        } catch {
+            // Carry on with the Mac's voice rather than stalling the scene.
+            onProblem?(error.localizedDescription)
+            let rest = ([request] + remaining).map(\.text).joined(separator: " ")
+            remaining = []
+            speakWithSystem(rest, voice: nil, pitch: pitch, rate: request.speed * rate)
         }
     }
 

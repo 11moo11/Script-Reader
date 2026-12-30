@@ -41,6 +41,10 @@ productions are on screen.
 If a character puts on a voice in one part, tick **Override voice** next to their
 name there. The rest of the play keeps their usual voice.
 
+To make a character sound higher or lower, use the **Pitch** slider under their name
+in **Full Production**. Let go of it to hear them. It works with every voice and
+doesn't record anything again.
+
 The rehearsal shows the script like song lyrics, over a blurred copy of its first
 page. Your words light up as they are heard, and the scene continues when you have
 finished the line. Wear headphones if you can. With AirPods, pick the Mac's own
