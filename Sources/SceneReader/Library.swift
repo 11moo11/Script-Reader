@@ -61,6 +61,12 @@ final class Library: ObservableObject {
 
     func title(_ production: Production) -> String { names[production.id] ?? production.title }
 
+    /// The name of a script that may not be in the folder.
+    func title(of url: URL) -> String {
+        names[url.path] ?? productions.first { $0.id == url.path }?.title
+            ?? Production.title(fileName: url.deletingPathExtension().lastPathComponent, embedded: nil)
+    }
+
     /// An empty name goes back to the original.
     func rename(_ production: Production, to name: String) {
         let name = name.trimmingCharacters(in: .whitespaces)

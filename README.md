@@ -31,8 +31,12 @@ install. Every PDF in that folder, or in folders inside it, becomes a production
 with its cover and name. Control-click one to rename it.
 
 1. Click a production, or drop in any script (PDF or `.txt`).
-2. Choose who you're playing and pick a scene.
-3. Check the guessed genders and voices, then **Start Rehearsal**.
+2. In **Full Production**, choose who you're playing, and check everyone's guessed
+   gender and voice.
+3. Pick a part and **Start Rehearsal**.
+
+If a character puts on a voice in one part, tick **Override voice** next to their
+name there. The rest of the play keeps their usual voice.
 
 The rehearsal shows the script like song lyrics, over a blurred copy of its first
 page. Your words light up as they are heard, and the scene continues when you have
@@ -74,12 +78,13 @@ repeats start at once.
 Qwen and Ming take direction. Notes such as "(near weeping with hurt anger)" come
 from the script, and a feeling carries on through a character's next few lines.
 **Delivery Notes…** shows the note for every line, where you can change it and hear
-the result. These engines need a moment per line, so press **Record Scene First**
-to have the whole scene ready before you start.
+the result. These engines need a moment per line, so press **Record Part First**
+to have the whole part ready before you start.
 
 ### Pronunciations
 
-**Pronunciations…** lists the names found in the script. Next to each, write how it
+**Full Production** has a field under each character's name, and **All
+Pronunciations…** lists every name found in the script. Write how each one
 sounds, such as `RYE-ah` for Raja or `HAH-noosh` for Hanus, and press play to hear
 it. The voices use it everywhere, including for "Raja's"; the script on screen
 stays as it is. If a voice stumbles over the hyphens, try it as one word (`Hanoosh`).

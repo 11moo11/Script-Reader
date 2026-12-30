@@ -5,7 +5,6 @@ import SwiftUI
 struct PronunciationsView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    let scene: ScriptScene
     @State private var search = ""
     @State private var newWord = ""
 
@@ -23,8 +22,7 @@ struct PronunciationsView: View {
             Divider()
             List {
                 section("Characters", names.filter(\.isCharacter))
-                section("Also said in \(scene.title)", others.filter { $0.scenes.contains(scene.id) })
-                section("Elsewhere in the script", others.filter { !$0.scenes.contains(scene.id) })
+                section("Also said in the play", names.filter { !$0.isCharacter })
             }
             Divider()
             HStack {
@@ -46,11 +44,9 @@ struct PronunciationsView: View {
     private var names: [ScriptName] {
         let found = Set(model.names.map { $0.word.lowercased() })
         let mine = (model.settings.sounds ?? [:]).keys.filter { !found.contains($0.lowercased()) }.sorted()
-            .map { ScriptName(word: $0, isCharacter: false, count: 0, scenes: [scene.id]) }
+            .map { ScriptName(word: $0, isCharacter: false, count: 0, scenes: []) }
         return (mine + model.names).filter { search.isEmpty || $0.word.localizedCaseInsensitiveContains(search) }
     }
-
-    private var others: [ScriptName] { names.filter { !$0.isCharacter } }
 
     @ViewBuilder private func section(_ title: String, _ names: [ScriptName]) -> some View {
         if !names.isEmpty {
@@ -74,10 +70,6 @@ struct PronunciationsView: View {
 private struct SoundRow: View {
     @EnvironmentObject var model: AppModel
     let name: ScriptName
-    @State private var draft = ""
-    @FocusState private var isEditing: Bool
-
-    private var saved: String { model.settings.sounds?[name.word] ?? "" }
 
     var body: some View {
         HStack {
@@ -90,17 +82,35 @@ private struct SoundRow: View {
                 }
             }
             .frame(width: 170, alignment: .leading)
-            TextField("Sounds like…", text: $draft)
+            SoundField(word: name.word)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// How one name sounds, with a button to hear it.
+struct SoundField: View {
+    @EnvironmentObject var model: AppModel
+    let word: String
+    var prompt = "Sounds like…"
+    @State private var draft = ""
+    @FocusState private var isEditing: Bool
+
+    private var saved: String { model.settings.sounds?[word] ?? "" }
+
+    var body: some View {
+        HStack {
+            TextField("How \(word) sounds", text: $draft, prompt: Text(prompt))
+                .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .focused($isEditing)
                 .onSubmit(save)
             Button {
                 save()
-                model.previewSound(of: name.word)
+                model.previewSound(of: word)
             } label: { Image(systemName: "play.fill") }
-                .help("Hear it")
+                .help("Hear “\(word)”")
         }
-        .padding(.vertical, 2)
         .onAppear { draft = saved }
         .onDisappear(perform: save)
         .onChange(of: saved) { draft = saved }
@@ -108,6 +118,6 @@ private struct SoundRow: View {
     }
 
     private func save() {
-        if draft != saved { model.setSound(draft, for: name.word) }
+        if draft != saved { model.setSound(draft, for: word) }
     }
 }

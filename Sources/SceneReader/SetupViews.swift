@@ -46,36 +46,44 @@ struct ContentView: View {
     }
 }
 
+/// An open production: its parts on the left, and the chosen one, or the whole
+/// play, on the right.
 struct SetupView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var library: Library
     let script: Script
-    @State private var showsNotes = false
-    @State private var showsSounds = false
+
+    private static let wholePlay = -1
+
+    /// Starts on the whole play until I've said who I am.
+    private var showsWholePlay: Bool { model.settings.showsWholePlay ?? (model.settings.myCharacter == nil) }
 
     private var scene: ScriptScene {
         script.scenes[min(model.settings.sceneID, script.scenes.count - 1)]
     }
 
+    private var title: String { model.scriptURL.map(library.title(of:)) ?? model.fileName }
+
     var body: some View {
         HSplitView {
-            sceneList.frame(minWidth: 210, idealWidth: 240, maxWidth: 340)
-            VStack(spacing: 0) {
-                ScrollView { details.padding(20) }
-                Divider()
-                startBar.padding(14)
+            sidebar.frame(minWidth: 220, idealWidth: 260, maxWidth: 340)
+            Group {
+                if showsWholePlay {
+                    ProductionView(script: script, title: title)
+                } else {
+                    PartView(scene: scene).id(scene.id)
+                }
             }
-            .frame(minWidth: 560, maxWidth: .infinity)
+            .frame(minWidth: 560, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .sheet(isPresented: $showsNotes, onDismiss: { model.countRecorded() }) {
-            DeliveryNotesView(scene: scene)
+        .onAppear {
+            model.countRecorded()
+            if !library.hasScanned { library.refresh() }
         }
-        .sheet(isPresented: $showsSounds, onDismiss: { model.countRecorded() }) {
-            PronunciationsView(scene: scene)
-        }
-        .onAppear { model.countRecorded() }
         .onChange(of: model.settings.sceneID) { sceneChanged() }
         .onChange(of: model.settings.myCharacter) { sceneChanged() }
         .onChange(of: model.settings.voices) { sceneChanged() }
+        .onChange(of: model.settings.sceneVoices) { sceneChanged() }
         .onChange(of: model.settings.genders) { sceneChanged() }
         .onChange(of: model.settings.sounds) { sceneChanged() }
     }
@@ -85,184 +93,53 @@ struct SetupView: View {
         model.countRecorded()
     }
 
-    private var sceneList: some View {
-        List(selection: Binding<Int?>(
-            get: { model.settings.sceneID },
-            set: { if let id = $0 { model.settings.sceneID = id } }
-        )) {
-            Section(model.fileName) {
-                ForEach(script.scenes) { scene in
-                    let mine = model.settings.myCharacter.map { scene.lineCount(for: $0) } ?? 0
-                    VStack(alignment: .leading) {
-                        HStack {
-                            Text(scene.title)
-                            Spacer()
-                            if let page = scene.page, model.backdrop != nil {
-                                Text("PDF p. \(page + 1)").font(.caption).foregroundStyle(.tertiary)
-                            }
-                        }
-                        Text(scene.speakersInOrder.joined(separator: ", "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Text(mine > 0 ? "You have \(mine) line\(mine == 1 ? "" : "s")"
-                                      : "\(scene.speakers.count) characters")
-                            .font(.caption)
-                            .foregroundStyle(mine > 0 ? Color.accentColor : Color.secondary)
-                    }
-                    .tag(scene.id)
-                }
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Button { model.close() } label: { Label("Productions", systemImage: "chevron.left") }
+                    .buttonStyle(.borderless)
+                    .help("Back to all productions")
+                Text(title).font(.headline).lineLimit(2).help(model.fileName)
             }
-        }
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Picker("I'm playing", selection: $model.settings.myCharacter) {
-                    Text("Choose a character").tag(String?.none)
-                    ForEach(script.characters) { c in
-                        Text("\(c.name) (\(c.lineCount) lines)").tag(String?.some(c.name))
-                    }
-                }
-                .frame(maxWidth: 360)
-                Spacer()
-                Button { model.close() } label: { Label("Productions", systemImage: "square.grid.2x2") }
-            }
-
-            GroupBox("Voices in \(scene.title)") {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(script.characters.filter { scene.speakers.contains($0.name) }) { c in
-                        characterRow(c)
-                    }
-                    Text(NaturalVoices.client != nil || model.engine == .mac
-                         ? "Spoken by \(model.engine.name)."
-                         : "\(model.engine.name) isn't installed yet. Until it is, you'll hear the Mac's voices.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        SettingsLink { Text("Change Engine…") }
-                        Button("Pronunciations…") { showsSounds = true }
-                        if model.takesDirection {
-                            Button("Delivery Notes…") { showsNotes = true }
-                        }
-                        Button("Reset Voices") { model.settings.voices = [:] }
-                            .help("Let Scene Reader choose everyone's voice again")
-                            .disabled(model.settings.voices.isEmpty)
-                    }
-                }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            GroupBox("Practice") {
-                VStack(alignment: .leading, spacing: 10) {
-                    Picker("Mode", selection: $model.mode) {
-                        ForEach(PracticeMode.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 320)
-                    Toggle("Hide my lines until I say them", isOn: $model.hideMyLines)
-                    Toggle("Let me cut in near the end of my partner's line", isOn: $model.cutIn)
-                    LabeledContent("How early I can cut in") {
-                        Slider(value: Binding(
-                            get: { model.cutInWindow },
-                            // Half seconds, without the tick marks that `step` draws.
-                            set: { model.cutInWindow = ($0 * 2).rounded() / 2 }
-                        ), in: 1...10) {
-                            EmptyView()
-                        } minimumValueLabel: { Text("1 s") } maximumValueLabel: { Text("10 s") }
-                        .frame(width: 280)
-                        Text("\(model.cutInWindow.formatted()) s")
-                            .fixedSize()
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    .disabled(!model.cutIn)
-                    Toggle("Read stage directions aloud", isOn: $model.readDirections)
-                        .disabled(model.mode == .cuesOnly)
-                    LabeledContent("How exact I must be") {
-                        Slider(value: $model.strictness, in: 0.4...0.95) {
-                            EmptyView()
-                        } minimumValueLabel: { Text("Loose") } maximumValueLabel: { Text("Exact") }
-                        .frame(width: 280)
-                    }
-                    LabeledContent("Partner speed") {
-                        Slider(value: $model.rate, in: 0.7...1.3) {
-                            EmptyView()
-                        } minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
-                        .frame(width: 280)
-                    }
-                }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private func characterRow(_ c: SceneReaderCore.Character) -> some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(c.name + (c.name == model.settings.myCharacter ? " (you)" : ""))
-                if !c.about.isEmpty {
-                    Text(c.about).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Picker("Gender", selection: Binding(
-                get: { model.gender(of: c) },
-                set: {
-                    model.settings.genders[c.name] = $0
-                    model.settings.voices[c.name] = nil
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            Divider()
+            List(selection: Binding<Int?>(
+                get: { showsWholePlay ? Self.wholePlay : scene.id },
+                set: { id in
+                    guard let id else { return }
+                    model.settings.showsWholePlay = id == Self.wholePlay
+                    if id != Self.wholePlay { model.settings.sceneID = id }
                 }
             )) {
-                Text("Female").tag(Gender.female)
-                Text("Male").tag(Gender.male)
-                Text("Unsure").tag(Gender.unknown)
+                Label("Full Production", systemImage: "theatermasks")
+                    .padding(.vertical, 4)
+                    .tag(Self.wholePlay)
+                ForEach(script.scenes) { row($0).tag($0.id) }
             }
-            .labelsHidden()
-            .frame(width: 100)
-
-            Picker("Voice", selection: Binding(
-                get: { model.voiceAssignments()[c.name]?.voice ?? "" },
-                set: { model.settings.voices[c.name] = $0 }
-            )) {
-                ForEach(model.voices) { Text($0.label).tag($0.id) }
-            }
-            .labelsHidden()
-            .frame(width: 230)
-
-            Button { model.preview(c.name) } label: { Image(systemName: "play.fill") }
-                .help("Hear this voice")
         }
     }
 
-    private var startBar: some View {
+    private func row(_ scene: ScriptScene) -> some View {
         let mine = model.settings.myCharacter.map { scene.lineCount(for: $0) } ?? 0
-        return HStack {
-            Text(model.settings.myCharacter == nil ? "Choose who you're playing."
-                 : mine == 0 ? "Your character has no lines in this scene."
-                 : "Headphones are a good idea.")
-                .foregroundStyle(.secondary)
-            Spacer()
-            if mine > 0, let recorded = model.recorded {
-                if recorded.done == recorded.of {
-                    Label("Scene recorded", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
-                } else if model.isRecording {
-                    ProgressView(value: Double(recorded.done), total: Double(recorded.of)).frame(width: 90)
-                    Text("\(recorded.done) of \(recorded.of) lines").monospacedDigit().foregroundStyle(.secondary)
-                    Button("Stop") { model.stopRecording() }
-                } else {
-                    Button("Record Scene First") { model.recordScene() }
-                        .controlSize(.large)
-                        .help("Records your partners' lines now, so there are no waits while you rehearse. \(recorded.done) of \(recorded.of) are done.")
+        return VStack(alignment: .leading) {
+            HStack {
+                Text(scene.title)
+                Spacer()
+                if let page = scene.page, model.backdrop != nil {
+                    Text("PDF p. \(page + 1)").font(.caption).foregroundStyle(.tertiary)
                 }
             }
-            Button("Start Rehearsal") { model.startRehearsal() }
-                .keyboardShortcut(.defaultAction)
-                .controlSize(.large)
-                .disabled(mine == 0)
+            Text(scene.speakersInOrder.joined(separator: ", "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(mine > 0 ? "You have \(count(mine, "line"))" : count(scene.speakers.count, "character"))
+                .font(.caption)
+                .foregroundStyle(mine > 0 ? Color.accentColor : Color.secondary)
         }
     }
 }
+
+/// "1 line", "2 lines".
+func count(_ number: Int, _ noun: String) -> String { "\(number.formatted()) \(noun)\(number == 1 ? "" : "s")" }

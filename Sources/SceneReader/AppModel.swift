@@ -14,6 +14,10 @@ struct ScriptSettings: Codable {
     var notes: [String: String]?
     /// How names sound, by name. Optional for the same reason.
     var sounds: [String: String]?
+    /// Voices put on for one part only, by scene and character.
+    var sceneVoices: [Int: [String: String]]?
+    /// Whether the page about the whole play is showing instead of a scene.
+    var showsWholePlay: Bool?
 }
 
 enum PracticeMode: String, CaseIterable, Identifiable {
@@ -50,6 +54,8 @@ final class AppModel: ObservableObject {
     @AppStorage("rate") var rate = 1.0
     @AppStorage("lastScript") private var lastScript = ""
     @AppStorage("onboarded") private(set) var onboarded = false
+    /// The file that is open.
+    var scriptURL: URL? { script == nil || lastScript.isEmpty ? nil : URL(fileURLWithPath: lastScript) }
     /// Installed during a rehearsal, to switch to afterwards.
     private var newEngine: VoiceEngine?
 
@@ -166,8 +172,20 @@ final class AppModel: ObservableObject {
         settings.genders[character.name] ?? character.gender
     }
 
-    /// Automatic voices with the user's picks on top.
-    func voiceAssignments() -> [String: (voice: String, pitch: Float)] {
+    /// The voice a character has in one scene only, if this engine has it.
+    func sceneVoice(of name: String, in scene: ScriptScene) -> String? {
+        settings.sceneVoices?[scene.id]?[name].flatMap { id in voices.contains { $0.id == id } ? id : nil }
+    }
+
+    /// Nil goes back to the voice they have in the rest of the play.
+    func setSceneVoice(_ voice: String?, for name: String, in scene: ScriptScene) {
+        var all = settings.sceneVoices ?? [:]
+        all[scene.id, default: [:]][name] = voice
+        settings.sceneVoices = all
+    }
+
+    /// Automatic voices with the user's picks on top, then those for the scene.
+    func voiceAssignments(in scene: ScriptScene? = nil) -> [String: (voice: String, pitch: Float)] {
         guard let script else { return [:] }
         // My own character goes last so partners get the best voices.
         let ordered = script.characters.sorted {
@@ -176,6 +194,9 @@ final class AppModel: ObservableObject {
         var result = VoiceCatalog.assign(ordered.map { ($0.name, gender(of: $0)) }, from: voices)
         for (name, voice) in settings.voices where voices.contains(where: { $0.id == voice }) {
             result[name] = (voice, 1)
+        }
+        if let scene {
+            for name in scene.speakers { if let voice = sceneVoice(of: name, in: scene) { result[name] = (voice, 1) } }
         }
         if NaturalVoices.client != nil, let narrator = NaturalVoices.engine.narrator {
             result[""] = (NaturalVoices.prefix + narrator, 1)
@@ -240,7 +261,7 @@ final class AppModel: ObservableObject {
     func hasOwnNote(_ element: ScriptElement) -> Bool { settings.notes?[noteKey(element)] != nil }
 
     func preview(_ element: ScriptElement, in scene: ScriptScene) {
-        let assigned = voiceAssignments()[element.speaker ?? ""]
+        let assigned = voiceAssignments(in: scene)[element.speaker ?? ""]
         previewSpeaker.speak(say(element.spoken), voice: assigned?.voice, pitch: assigned?.pitch ?? 1,
                              rate: rate, note: notes(for: scene)[element.id])
     }
@@ -248,7 +269,7 @@ final class AppModel: ObservableObject {
     /// Everything my partners say in the chosen scene.
     private func sceneRequests() -> [[SpeechRequest]] {
         guard takesDirection, let scene = chosenScene, let me = settings.myCharacter else { return [] }
-        let assigned = voiceAssignments(), notes = notes(for: scene)
+        let assigned = voiceAssignments(in: scene), notes = notes(for: scene)
         return scene.elements.compactMap { element in
             guard element.kind == .dialogue ? element.speaker != me : readDirections && mode == .fullScene,
                   let voice = assigned[element.speaker ?? ""]?.voice, voice.hasPrefix(NaturalVoices.prefix)
@@ -296,10 +317,10 @@ final class AppModel: ObservableObject {
         NaturalVoices.client?.prefetch([])
     }
 
-    func preview(_ name: String) {
+    func preview(_ name: String, in scene: ScriptScene? = nil) {
         guard let script else { return }
-        let line = script.scenes.lazy.flatMap(\.elements).first { $0.speaker == name }?.spoken
-        let assigned = voiceAssignments()[name]
+        let line = (scene.map { [$0] } ?? script.scenes).lazy.flatMap(\.elements).first { $0.speaker == name }?.spoken
+        let assigned = voiceAssignments(in: scene)[name]
         previewSpeaker.speak(say(String((line ?? "Hello, I'm \(name).").prefix(140))),
                              voice: assigned?.voice, pitch: assigned?.pitch ?? 1, rate: rate)
     }
@@ -310,9 +331,10 @@ final class AppModel: ObservableObject {
         previewSpeaker.stop()
         // The rehearsal records whatever is missing itself.
         stopRecording()
+        let scene = script.scenes[settings.sceneID]
         let session = Rehearsal(
-            scene: script.scenes[settings.sceneID], me: me, voices: voiceAssignments(),
-            notes: notes(for: script.scenes[settings.sceneID]), sounds: settings.sounds ?? [:],
+            scene: scene, me: me, voices: voiceAssignments(in: scene),
+            notes: notes(for: scene), sounds: settings.sounds ?? [:],
             options: .init(cuesOnly: mode == .cuesOnly, readDirections: readDirections,
                            hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate))
         rehearsal = session
