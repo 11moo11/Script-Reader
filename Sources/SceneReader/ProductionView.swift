@@ -7,8 +7,17 @@ struct ProductionView: View {
     let script: Script
     let title: String
     @State private var showsSounds = false
+    @Environment(\.theme) private var theme
 
     var body: some View {
+        VStack(spacing: 0) {
+            header.banner()
+            form
+        }
+        .background(theme.page)
+    }
+
+    private var form: some View {
         Form {
             Section {
                 Picker("I'm playing", selection: $model.settings.myCharacter) {
@@ -20,7 +29,7 @@ struct ProductionView: View {
                     LabeledContent("My lines", value: count(parts.reduce(0) { $0 + $1.lineCount(for: me) }, "line"))
                     LabeledContent("I'm in", value: parts.map(\.title).formatted(.list(type: .and)))
                 }
-            } header: { header }
+            }
             Section("Characters") {
                 if !NaturalVoices.isInstalled(model.engine) {
                     LabeledContent("\(model.engine.name) isn't installed, so you'll hear the Mac's voices.") {
@@ -37,20 +46,23 @@ struct ProductionView: View {
             }
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $showsSounds, onDismiss: { model.countRecorded() }) { PronunciationsView() }
+        .scrollContentBackground(.hidden)
+        .sheet(isPresented: $showsSounds) { PronunciationsView() }
     }
 
     private var header: some View {
         HStack(alignment: .center, spacing: 18) {
             if let url = model.scriptURL, model.backdrop != nil {
-                CoverView(url: url).frame(height: 130)
+                CoverView(url: url).frame(height: 120)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.title.bold()).foregroundStyle(.primary)
                 Text(facts).font(.body).foregroundStyle(.secondary)
             }
         }
-        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 18)
     }
 
     private var facts: String {
@@ -126,6 +138,7 @@ private struct CharacterRow: View {
     let character: SceneReaderCore.Character
     let script: Script
 
+    @Environment(\.theme) private var theme
     @State private var isAdding = false
     @State private var newName = ""
     @FocusState private var isTyping: Bool
@@ -221,7 +234,7 @@ private struct CharacterRow: View {
                 }
             }
             .buttonStyle(.borderless)
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(theme.accent)
             .font(.callout)
         }
     }

@@ -168,12 +168,7 @@ enum PDFImporter {
 
     /// The first page, heavily blurred, as a backdrop for the reading view.
     /// Blurring a small copy once is far cheaper than a live blur effect.
-    static func backdrop(from url: URL) -> CGImage? {
-        guard url.pathExtension.lowercased() == "pdf",
-              let page = PDFDocument(url: url)?.page(at: 0) else { return nil }
-        let thumbnail = page.thumbnail(of: CGSize(width: 400, height: 400), for: .cropBox)
-        var rect = CGRect(origin: .zero, size: thumbnail.size)
-        guard let image = thumbnail.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+    static func backdrop(from image: CGImage) -> CGImage? {
         let input = CIImage(cgImage: image)
         let context = CIContext(options: [.workingColorSpace: NSNull()])
 
@@ -194,6 +189,29 @@ enum PDFImporter {
             .clampedToExtent()
             .applyingGaussianBlur(sigma: Double(image.width) * 0.05)
         return context.createCGImage(result, from: input.extent)
+    }
+
+    /// The first page, small.
+    static func cover(of url: URL) -> CGImage? {
+        guard url.pathExtension.lowercased() == "pdf", let document = PDFDocument(url: url),
+              let page = document.page(at: 0) else { return nil }
+        let thumbnail = page.thumbnail(of: CGSize(width: 400, height: 400), for: .cropBox)
+        var rect = CGRect(origin: .zero, size: thumbnail.size)
+        return thumbnail.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+    }
+
+    static func palette(of cover: CGImage) -> CoverPalette? {
+        let side = 80
+        var pixels = [UInt8](repeating: 255, count: side * side * 4)
+        let isDrawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            context.draw(cover, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return isDrawn ? CoverPalette(pixels: pixels) : nil
     }
 
     private static func textLines(_ page: PDFPage, index: Int) -> [SourceLine] {

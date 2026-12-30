@@ -50,6 +50,8 @@ final class AppModel: ObservableObject {
     @Published var fileName = ""
     /// Blurred first page of the script, shown behind the rehearsal.
     @Published var backdrop: CGImage?
+    /// The colours of the script's cover.
+    @Published private(set) var palette: CoverPalette?
     @Published var status: String?
     @Published var errorMessage: String?
     @Published var settings = ScriptSettings() { didSet { saveSettings() } }
@@ -57,8 +59,6 @@ final class AppModel: ObservableObject {
     /// Whether a line is being corrected, when Return belongs to its text.
     @Published var isCorrecting = false
     @Published var voices: [Voice] = []
-    /// Lines of the chosen scene recorded so far, for engines that need time.
-    @Published private(set) var recorded: (done: Int, of: Int)?
     /// While lines are being recorded, which fills the window.
     @Published private(set) var stage: StageSetting?
     private var recordingWatch: Task<Void, Never>?
@@ -148,7 +148,6 @@ final class AppModel: ObservableObject {
             engine = VoiceEngine.best(of: NaturalVoices.installed.filter { $0 != old })
         }
         try await Task.detached { try NaturalVoices.delete(old) }.value
-        countRecorded()
     }
 
     /// Who I play in a script, if I have opened it before.
@@ -173,8 +172,9 @@ final class AppModel: ObservableObject {
                     Task { @MainActor in self.status = message }
                 }
                 let script = ScriptParser.parse(lines)
-                let backdrop = PDFImporter.backdrop(from: url)
-                await self.loaded(script, backdrop: backdrop, from: url)
+                let cover = PDFImporter.cover(of: url)
+                await self.loaded(script, backdrop: cover.map(PDFImporter.backdrop) ?? nil,
+                                  palette: cover.flatMap(PDFImporter.palette), from: url)
             } catch {
                 await self.failed(error.localizedDescription)
             }
@@ -186,7 +186,7 @@ final class AppModel: ObservableObject {
         errorMessage = message
     }
 
-    private func loaded(_ parsed: Script, backdrop: CGImage?, from url: URL) {
+    private func loaded(_ parsed: Script, backdrop: CGImage?, palette: CoverPalette?, from url: URL) {
         status = nil
         guard !parsed.scenes.isEmpty else {
             errorMessage = "No dialogue was found in \(url.lastPathComponent). Scene Reader looks for speaker names such as “NORA:” or “NORA” on its own line."
@@ -201,6 +201,7 @@ final class AppModel: ObservableObject {
         if !parsed.scenes.indices.contains(saved.sceneID) { saved.sceneID = 0 }
         if !parsed.characters.contains(where: { $0.name == saved.myCharacter }) { saved.myCharacter = nil }
         self.backdrop = backdrop
+        self.palette = palette
         script = parsed
         scriptURL = url
         findNames(in: parsed)
@@ -265,6 +266,7 @@ final class AppModel: ObservableObject {
         names = []
         suggestedNames = [:]
         backdrop = nil
+        palette = nil
         fileName = ""
         original = nil
         scriptURL = nil
@@ -312,7 +314,6 @@ final class AppModel: ObservableObject {
         stopRecording()
         NaturalVoices.use(engine)
         voices = VoiceCatalog.all()
-        countRecorded()
     }
 
     // MARK: - Pronunciation
@@ -433,50 +434,30 @@ final class AppModel: ObservableObject {
                              rate: rate, note: notes(for: scene)[element.id])
     }
 
-    /// Everything my partners say in the chosen scene. Only what the rehearsal
-    /// can't do without, if `needed`: no replies that depend on how I sound.
-    private func sceneRequests(needed: Bool = false) -> [[SpeechRequest]] {
+    /// What the rehearsal of the chosen scene can't do without. Replies that
+    /// depend on how I sound are recorded while it runs.
+    private func sceneRequests() -> [[SpeechRequest]] {
         guard takesDirection, let scene = chosenScene, let me = settings.myCharacter else { return [] }
-        let assigned = voiceAssignments(in: scene), notes = notes(for: scene), reactions = reactions(in: scene)
+        let assigned = voiceAssignments(in: scene), notes = notes(for: scene)
         let lines = scene.elements.filter { $0.kind == .dialogue }
         let cues = Set(zip(lines, lines.dropFirst()).filter { $1.speaker == me }.map { $0.0.id })
-        let usual: [[SpeechRequest]] = scene.elements.compactMap { element in
-            if needed, mode == .cuesOnly, !cues.contains(element.id) { return nil }
+        return scene.elements.compactMap { element in
+            if mode == .cuesOnly, !cues.contains(element.id) { return nil }
             guard element.kind == .dialogue ? element.speaker != me : readDirections && mode == .fullScene,
                   let voice = assigned[element.speaker ?? ""]?.voice, voice.hasPrefix(NaturalVoices.prefix)
             else { return nil }
             return NaturalVoices.requests(for: say(element.spoken), voice: voice, rate: rate, note: notes[element.id])
         }
-        if needed { return usual }
-        return usual + scene.elements.flatMap { element -> [[SpeechRequest]] in
-            guard let others = reactions[element.id], let voice = assigned[element.speaker ?? ""]?.voice,
-                  voice.hasPrefix(NaturalVoices.prefix) else { return [] }
-            return others.sorted { $0.key.rawValue < $1.key.rawValue }
-                .map { NaturalVoices.requests(for: say(element.spoken), voice: voice, rate: rate, note: $0.value) }
-        }
     }
 
-    func countRecorded() {
-        let lines = sceneRequests()
-        guard let client = NaturalVoices.client, !lines.isEmpty else {
-            if recorded != nil { recorded = nil }
-            return
-        }
-        let done = lines.filter { client.missing($0) == 0 }.count
-        if recorded?.done != done || recorded?.of != lines.count { recorded = (done, lines.count) }
-    }
-
-    /// Records the scene now, so that nothing has to wait during rehearsal.
-    func recordScene() { setStage(for: sceneRequests(), thenStarts: false) }
-
-    private func setStage(for lines: [[SpeechRequest]], thenStarts: Bool) {
+    private func setStage(for lines: [[SpeechRequest]]) {
         guard let client = NaturalVoices.client, let scene = chosenScene, !lines.isEmpty else { return }
         previewSpeaker.stop()
         client.prefetch(lines.flatMap { $0 })
         func recordedLines() -> Int { lines.filter { client.missing($0) == 0 }.count }
         let before = recordedLines()
         stage = StageSetting(partners: scene.speakersInOrder.filter { $0 != settings.myCharacter },
-                             startsRehearsal: thenStarts, before: before, done: before, of: lines.count)
+                             before: before, done: before, of: lines.count)
         recordingWatch?.cancel()
         recordingWatch = Task { [weak self] in
             while !Task.isCancelled {
@@ -493,7 +474,7 @@ final class AppModel: ObservableObject {
             self.stage?.isReady = true
             try? await Task.sleep(for: .seconds(StageSetting.curtainCall))
             guard !Task.isCancelled else { return }
-            if thenStarts { self.startRehearsal() } else { self.stage = nil }
+            self.startRehearsal()
         }
     }
 
@@ -515,9 +496,9 @@ final class AppModel: ObservableObject {
 
     /// Starts once my partners' lines are recorded, setting the stage meanwhile.
     func prepareRehearsal() {
-        let lines = sceneRequests(needed: true)
+        let lines = sceneRequests()
         guard let client = NaturalVoices.client, lines.contains(where: { client.missing($0) > 0 }) else { return startRehearsal() }
-        setStage(for: lines, thenStarts: true)
+        setStage(for: lines)
     }
 
     func startRehearsal(from index: Int = 0) {
@@ -543,7 +524,6 @@ final class AppModel: ObservableObject {
     func endRehearsal() {
         rehearsal?.shutDown()
         rehearsal = nil
-        countRecorded()
         if let new = newEngine {
             newEngine = nil
             voiceInstalled(new)

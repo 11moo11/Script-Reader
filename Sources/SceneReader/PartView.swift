@@ -12,6 +12,9 @@ struct PartView: View {
     let scene: ScriptScene
     @AppStorage("partPage") private var page = PartPage.practice
     @State private var showsNotes = false
+    @Environment(\.theme) private var theme
+    @EnvironmentObject private var finder: LineFinder
+    @FocusState private var isSearching: Bool
 
     private var mine: Int { model.settings.myCharacter.map { scene.lineCount(for: $0) } ?? 0 }
 
@@ -25,6 +28,7 @@ struct PartView: View {
                     }
                 }
                 Spacer()
+                if page == .script { FindField(isFocused: $isSearching) }
                 Picker("Show", selection: $page) { ForEach(PartPage.allCases) { Text($0.rawValue).tag($0) } }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -32,16 +36,27 @@ struct PartView: View {
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 14)
+            .banner()
             if page == .practice {
-                practice
+                practice.id(scene.id)
             } else {
                 Divider()
-                ScriptPageView(scene: scene)
+                ScriptPageView(scene: scene).id(scene.id)
             }
             Divider()
             startBar.padding(14)
         }
-        .sheet(isPresented: $showsNotes, onDismiss: { model.countRecorded() }) {
+        .background(theme.page)
+        .background {
+            Button("Find") {
+                page = .script
+                // Once the field is there.
+                DispatchQueue.main.async { isSearching = true }
+            }
+            .keyboardShortcut("f")
+            .hidden()
+        }
+        .sheet(isPresented: $showsNotes) {
             DeliveryNotesView(scene: scene)
         }
     }
@@ -99,13 +114,14 @@ struct PartView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
     }
 
     private func slider(_ value: Binding<Double>, in range: ClosedRange<Double>,
                         _ low: String, _ high: String) -> some View {
         Slider(value: value, in: range) { EmptyView() }
-            minimumValueLabel: { Text(low).frame(width: 42, alignment: .trailing) }
-            maximumValueLabel: { Text(high).frame(width: 42, alignment: .leading) }
+            minimumValueLabel: { Text(low).foregroundStyle(Color.secondary).frame(width: 42, alignment: .trailing) }
+            maximumValueLabel: { Text(high).foregroundStyle(Color.secondary).frame(width: 42, alignment: .leading) }
             .font(.callout)
             .frame(width: 280)
     }
@@ -118,20 +134,53 @@ struct PartView: View {
                 Text("Your character has no lines in this part.").foregroundStyle(.secondary)
             }
             Spacer()
-            if mine > 0, let recorded = model.recorded {
-                if recorded.done == recorded.of {
-                    Label("Part recorded", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
-                } else {
-                    Button("Record Part First") { model.recordScene() }
-                        .controlSize(.large)
-                        .help("Records everything now, including replies that depend on how you say your lines. \(recorded.done) of \(recorded.of) are done.")
-                }
-            }
             Button("Start Rehearsal") { model.prepareRehearsal() }
-                .keyboardShortcut(model.isCorrecting ? nil : .defaultAction)
+                .keyboardShortcut(model.isCorrecting || isSearching ? nil : .defaultAction)
+                .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(mine == 0)
         }
+    }
+}
+
+/// Looks for a line, here first and then in the rest of the play.
+private struct FindField: View {
+    @EnvironmentObject var finder: LineFinder
+    @FocusState.Binding var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Find a line", text: $finder.query)
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                .onSubmit {
+                    finder.move(by: 1)
+                    isFocused = true
+                }
+                .onExitCommand {
+                    finder.query = ""
+                    isFocused = false
+                }
+            if !finder.query.isEmpty {
+                Text(finder.count).font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                step("chevron.up", "Previous", by: -1).keyboardShortcut("g", modifiers: [.command, .shift])
+                step("chevron.down", "Next", by: 1).keyboardShortcut("g")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
+        .frame(minWidth: 120, idealWidth: 240, maxWidth: 240)
+        .help("Finds words in the whole play. Return goes to the next line.")
+    }
+
+    private func step(_ symbol: String, _ name: String, by change: Int) -> some View {
+        Button { finder.move(by: change) } label: { Image(systemName: symbol).contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .disabled(finder.hits.isEmpty)
+            .help(name)
+            .accessibilityLabel(name)
     }
 }
 

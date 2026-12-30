@@ -7,6 +7,7 @@ import SwiftUI
 struct RehearsalView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var rehearsal: Rehearsal
+    @Environment(\.theme) private var theme
     let backdrop: CGImage?
 
     @State private var controlsShown = true
@@ -76,7 +77,8 @@ struct RehearsalView: View {
                                       mine: rehearsal.scene.elements[i].speaker == rehearsal.me,
                                       state: state(at: position),
                                       hidden: isHidden(at: position),
-                                      heard: position == rehearsal.index ? rehearsal.heard.heard : [])
+                                      heard: position == rehearsal.index ? rehearsal.heard.heard : [],
+                                      mineColor: theme.spotlight ?? Color(red: 1, green: 0.84, blue: 0.45))
                                 .equatable()
                         }
                             .id(i)
@@ -244,8 +246,8 @@ private struct LyricLine: View, Equatable {
     let state: State
     let hidden: Bool
     let heard: Set<Int>
+    let mineColor: Color
 
-    static let mineColor = Color(red: 1, green: 0.84, blue: 0.45)
 
     private var opacity: Double {
         switch state {
@@ -273,7 +275,7 @@ private struct LyricLine: View, Equatable {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(mine ? "\(element.speaker ?? "") · You" : element.speaker ?? "")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(mine ? Self.mineColor : .white.opacity(0.75))
+                        .foregroundStyle(mine ? mineColor : .white.opacity(0.75))
                     words
                         .font(.system(size: size, weight: .bold))
                         .lineSpacing(3)
@@ -296,7 +298,7 @@ private struct LyricLine: View, Equatable {
             let isWord = word.contains { $0.isLetter || $0.isNumber }
             let lit = heard.contains(i) || (!isWord && heard.contains(i - 1))
             let shown = hidden && !lit && isWord ? String(repeating: "▁", count: max(2, word.count)) : String(word)
-            line = line + Text(shown + " ").foregroundColor(lit ? Self.mineColor : .white.opacity(hidden ? 0.4 : 0.8))
+            line = line + Text(shown + " ").foregroundColor(lit ? mineColor : .white.opacity(hidden ? 0.4 : 0.8))
         }
         return line
     }

@@ -28,7 +28,8 @@ microphone and speech recognition again after each update.
 
 The first time, choose the folder where you keep your scripts, then the voices to
 install. Every PDF in that folder, or in folders inside it, becomes a production
-with its cover and name. Control-click one to rename it. Scans take a few seconds
+with its cover and name. Control-click one to rename it.
+Each production takes its colours from its cover. Scans take a few seconds
 to read the first time; the result is kept, and new scripts are read while the
 productions are on screen.
 
@@ -82,7 +83,7 @@ from the script, and a feeling carries on through a character's next few lines.
 **Delivery Notes…** shows the note for every line, where you can change it and hear
 the result. These engines need a moment per line, so **Start Rehearsal** sets the stage first: it
 records whatever your partners need, then begins. **Start Now** skips the wait.
-**Record Part First** records everything ahead without starting.
+Partners' other reactions are recorded while you rehearse.
 
 ### Marking up the script
 
@@ -96,6 +97,9 @@ write a note next to it:
   the feeling itself; Kokoro and the Mac's voices can't take direction.
 
 Control-click a line to highlight it or hear it.
+
+The search at the top right (⌘F) finds words anywhere in the play, whatever their capitals
+or punctuation. Return goes to the next line, into later parts too, and Escape clears it.
 
 If a line was scanned or read wrong, double-click it to correct the words, or click
 the name above to change who says them. Return keeps the change and Escape drops it. The
@@ -111,8 +115,7 @@ section or from Settings. It is
   to what the script or your notes ask for. Press play to hear yourself. Notes about
   volume and pace, such as "whispering" or "slowly", are compared with your other lines.
 - With Qwen, partners react: they answer an angry, sad, happy or frightened reading
-  differently from a plain one. **Record Part First** records those answers too, so it
-  takes longer. A line whose delivery note you wrote yourself always follows your note.
+  differently from a plain one. A line whose delivery note you wrote yourself always follows your note.
 
 It hears angry, sad, happy, afraid, disgusted, surprised or neutral, and nothing
 finer. Restrained acting often sounds neutral to it, and it can be wrong, so treat

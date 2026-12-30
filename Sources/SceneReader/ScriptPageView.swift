@@ -4,6 +4,8 @@ import SwiftUI
 /// A part as a page of the script, with my notes in the margin.
 struct ScriptPageView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject private var finder: LineFinder
+    @Environment(\.theme) private var theme
     let scene: ScriptScene
     /// The mark being written, which may not be saved yet.
     @State private var editing: ScriptMark?
@@ -15,22 +17,27 @@ struct ScriptPageView: View {
 
     var body: some View {
         let marks = model.marks(in: scene)
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 4) {
-                if marks.isEmpty {
-                    Text("Click a line to write a note for yourself or about a character. Double-click one to correct it.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 10)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(scene.elements) { row($0, marks[$0.id] ?? []).id($0.id) }
                 }
-                ForEach(scene.elements) { row($0, marks[$0.id] ?? []) }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 860)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 20)
-            .frame(maxWidth: 860)
-            .frame(maxWidth: .infinity)
+            .background(theme.paper)
+            .task(id: finder.target) {
+                guard let line = finder.target, scene.elements.contains(where: { $0.id == line }) else { return }
+                // The heights on the way there are only guessed the first time.
+                for _ in 0..<3 {
+                    proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.35))
+                    try? await Task.sleep(for: .seconds(0.08))
+                    if Task.isCancelled { return }
+                }
+            }
         }
-        .background(Color(nsColor: .textBackgroundColor))
         .onDisappear { model.previewSpeaker.stop() }
     }
 
@@ -92,9 +99,22 @@ struct ScriptPageView: View {
     }
 
     private func background(_ marks: [ScriptMark], isHovered: Bool, isCorrecting: Bool) -> Color {
-        if isCorrecting { return .accentColor.opacity(0.14) }
+        if isCorrecting { return theme.accent.opacity(0.14) }
         if marks.contains(where: { $0.about == nil }) { return .yellow.opacity(0.22) }
         return isHovered ? .primary.opacity(0.05) : .clear
+    }
+
+    /// The text, with what I'm looking for marked, most of all where I am.
+    private func found(in element: ScriptElement) -> Text {
+        let ranges = finder.search.ranges(in: element.text)
+        guard !ranges.isEmpty else { return Text(element.text) }
+        var text = AttributedString(element.text)
+        for range in ranges {
+            guard let range = Range(range, in: text) else { continue }
+            text[range].backgroundColor = element.id == finder.target ? .yellow : .yellow.opacity(0.35)
+            if element.id == finder.target { text[range].foregroundColor = .black }
+        }
+        return Text(text)
     }
 
     @ViewBuilder private func line(_ element: ScriptElement) -> some View {
@@ -105,14 +125,14 @@ struct ScriptPageView: View {
                 corrected = Date()
             }
         } else if element.kind == .direction {
-            Text(element.text).font(.system(.body, design: .serif)).italic().foregroundStyle(.secondary)
+            found(in: element).font(.system(.body, design: .serif)).italic().foregroundStyle(.secondary)
         } else {
             let isMine = element.speaker == model.settings.myCharacter
             VStack(alignment: .leading, spacing: 2) {
                 Text((element.speaker ?? "").uppercased())
                     .font(.caption.bold())
-                    .foregroundStyle(isMine ? Color.accentColor : .secondary)
-                Text(element.text).font(.system(.title3, design: .serif)).lineSpacing(3)
+                    .foregroundStyle(isMine ? theme.accent : .secondary)
+                found(in: element).font(.system(.title3, design: .serif)).lineSpacing(3)
             }
         }
     }
@@ -141,6 +161,7 @@ private struct MarkCard: View {
 /// the changes, and Escape drops them.
 struct LineEditor: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.theme) private var theme
     let element: ScriptElement
     let close: () -> Void
     @State private var text: String
@@ -170,7 +191,7 @@ struct LineEditor: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(theme.accent)
                 .help("Change who says this")
             }
             TextField("Text of the line", text: $text, axis: .vertical)

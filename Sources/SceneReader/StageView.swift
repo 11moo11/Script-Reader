@@ -6,7 +6,6 @@ struct StageSetting: Equatable {
     static let curtainCall = 1.8
 
     let partners: [String]
-    let startsRehearsal: Bool
     /// Lines that were already recorded when this began.
     let before: Int
     var done: Int
@@ -61,7 +60,7 @@ struct StageView: View {
         .onAppear(perform: bringOnPieces)
         .onChange(of: stage.progress) { bringOnPieces() }
         .onChange(of: stage.isReady) {
-            guard stage.isReady, stage.startsRehearsal else { return }
+            guard stage.isReady else { return }
             // House lights down.
             withAnimation(.easeIn(duration: 0.6).delay(StageSetting.curtainCall - 0.6)) { isDark = true }
         }
@@ -94,7 +93,7 @@ struct StageView: View {
     private var caption: some View {
         TimelineView(.periodic(from: stage.began, by: 4)) { time in
             let turn = max(0, Int(time.date.timeIntervalSince(stage.began) / 4))
-            let saying = stage.isReady ? (stage.startsRehearsal ? "Places, everyone!" : "The stage is set.")
+            let saying = stage.isReady ? "Places, everyone!"
                 : sayings[turn % sayings.count]
             Text(saying)
                 .font(.system(size: 30, weight: .semibold, design: .serif))
@@ -122,10 +121,8 @@ struct StageView: View {
     private var buttons: some View {
         HStack(spacing: 12) {
             Button("Cancel") { model.stopRecording() }.keyboardShortcut(.cancelAction)
-            if stage.startsRehearsal {
-                Button("Start Now") { model.startRehearsal() }
-                    .help("Lines that aren't recorded yet may make you wait")
-            }
+            Button("Start Now") { model.startRehearsal() }
+                .help("Lines that aren't recorded yet may make you wait")
         }
         .controlSize(.large)
         .opacity(stage.isReady ? 0 : 1)

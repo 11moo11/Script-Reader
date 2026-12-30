@@ -20,6 +20,7 @@ struct ContentView: View {
                 LibraryView()
             }
         }
+        .themed(model.palette)
         // Shared, so that it stays put when one of them follows the other.
         .background { if model.onboarded, model.script == nil || model.rehearsal != nil || model.stage != nil { DarkTitleBar() } }
         .onChange(of: model.scriptURL) { if let url = model.scriptURL { library.remember(url) } }
@@ -59,6 +60,8 @@ struct SetupView: View {
     @EnvironmentObject var library: Library
     let script: Script
 
+    @StateObject private var finder = LineFinder()
+    @Environment(\.theme) private var theme
     private static let wholePlay = -1
 
     /// Starts on the whole play until I've said who I am.
@@ -77,13 +80,14 @@ struct SetupView: View {
                 if showsWholePlay {
                     ProductionView(script: script, title: title)
                 } else {
-                    PartView(scene: scene).id(scene.id)
+                    PartView(scene: scene)
                 }
             }
             .frame(minWidth: 560, maxWidth: .infinity, maxHeight: .infinity)
         }
+        .environmentObject(finder)
         .onAppear {
-            model.countRecorded()
+            finder.model = model
             if !library.hasScanned { library.refresh() }
         }
         .onChange(of: model.settings.sceneID) { sceneChanged() }
@@ -97,10 +101,7 @@ struct SetupView: View {
         .onChange(of: model.partnersReact) { sceneChanged() }
     }
 
-    private func sceneChanged() {
-        model.stopRecording()
-        model.countRecorded()
-    }
+    private func sceneChanged() { model.stopRecording() }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -121,12 +122,24 @@ struct SetupView: View {
                     if id != Self.wholePlay { model.settings.sceneID = id }
                 }
             )) {
-                Label("Full Production", systemImage: "theatermasks")
+                Label { Text("Full Production") } icon: { Image(systemName: "theatermasks").foregroundStyle(theme.accent) }
                     .padding(.vertical, 4)
                     .tag(Self.wholePlay)
-                ForEach(script.scenes) { row($0).tag($0.id) }
+                    .listRowBackground(selection(showsWholePlay))
+                ForEach(script.scenes) { part in
+                    row(part).tag(part.id).listRowBackground(selection(!showsWholePlay && part.id == scene.id))
+                }
             }
+            .scrollContentBackground(.hidden)
         }
+        .background(theme.sidebar)
+    }
+
+    private func selection(_ isSelected: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 6)
+            .fill(isSelected ? theme.fill.opacity(0.35) : .clear)
+            .padding(.horizontal, 10)
+            .background { PlainSelection() }
     }
 
     private func row(_ scene: ScriptScene) -> some View {
@@ -145,9 +158,32 @@ struct SetupView: View {
                 .lineLimit(1)
             Text(mine > 0 ? "You have \(count(mine, "line"))" : count(scene.speakers.count, "character"))
                 .font(.caption)
-                .foregroundStyle(mine > 0 ? Color.accentColor : Color.secondary)
+                .foregroundStyle(mine > 0 ? theme.accent : Color.secondary)
         }
     }
+}
+
+/// Stops the list around it from marking its selection in the Mac's accent
+/// colour, whatever the production's colours are.
+private struct PlainSelection: NSViewRepresentable {
+    final class Finder: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+            // The list may only be put together after this.
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+
+        func apply() {
+            var view = superview
+            while let next = view, !(next is NSTableView) { view = next.superview }
+            guard let table = view as? NSTableView, table.selectionHighlightStyle != .none else { return }
+            table.selectionHighlightStyle = .none
+        }
+    }
+
+    func makeNSView(context: Context) -> Finder { Finder() }
+    func updateNSView(_ view: Finder, context: Context) { view.apply() }
 }
 
 /// "1 line", "2 lines".
