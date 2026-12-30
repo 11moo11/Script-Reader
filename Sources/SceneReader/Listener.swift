@@ -13,6 +13,9 @@ final class Listener {
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?  // guarded by lock
+    /// Used instead of `request` where the Mac has it.
+    private var transcriber: LiveTranscriber?  // guarded by lock
+    private(set) static var hasSteadyTranscriber = false
     private var lastLevel: Float = 0  // audio thread only
     /// What was said since listening began, when `keepsTakes`.
     private var take: [Float] = []  // guarded by lock
@@ -36,11 +39,16 @@ final class Listener {
     private var observer: NSObjectProtocol?
 
     static func requestPermissions() async -> String? {
-        let speech: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-        }
-        guard speech == .authorized else {
-            return "Speech recognition is off. Allow Scene Reader in System Settings → Privacy & Security → Speech Recognition."
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) { hasSteadyTranscriber = await SteadyTranscriber.isReady() }
+        #endif
+        if !hasSteadyTranscriber {
+            let speech: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { continuation in
+                SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+            }
+            guard speech == .authorized else {
+                return "Speech recognition is off. Allow Scene Reader in System Settings → Privacy & Security → Speech Recognition."
+            }
         }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             return "Microphone access is off. Allow Scene Reader in System Settings → Privacy & Security → Microphone."
@@ -64,6 +72,7 @@ final class Listener {
             // The audio format may have changed, so start a new request.
             if self.listening {
                 self.accumulator.commit()
+                self.setTranscriber(nil)?.stop()
                 self.setRequest(nil)?.endAudio()
                 self.task?.cancel()
                 self.startRecognition()
@@ -102,7 +111,7 @@ final class Listener {
     /// Runs on the audio thread.
     private func receive(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
-        let active = request
+        let active = request, steady = transcriber
         if isTaking, let samples = buffer.floatChannelData?[0] {
             let rate = buffer.format.sampleRate
             // Another microphone, or more than a long speech: start over.
@@ -111,8 +120,9 @@ final class Listener {
             take.append(contentsOf: UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))
         }
         lock.unlock()
-        guard let active else { return }
-        active.append(buffer)
+        guard active != nil || steady != nil else { return }
+        active?.append(buffer)
+        steady?.append(buffer)
 
         guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
         var sum: Float = 0
@@ -167,6 +177,7 @@ final class Listener {
         isTaking = false
         lock.unlock()
         generation += 1
+        setTranscriber(nil)?.stop()
         setRequest(nil)?.endAudio()
         task?.cancel()
         task = nil
@@ -181,7 +192,33 @@ final class Listener {
         return old
     }
 
+    @discardableResult
+    private func setTranscriber(_ new: LiveTranscriber?) -> LiveTranscriber? {
+        lock.lock()
+        defer { lock.unlock() }
+        let old = transcriber
+        transcriber = new
+        return old
+    }
+
     private func startRecognition() {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *), Self.hasSteadyTranscriber {
+            generation += 1
+            let id = generation
+            setTranscriber(SteadyTranscriber(hints: hints) { [weak self] text in
+                guard let self, id == self.generation, self.listening, !text.isEmpty else { return }
+                self.failures = 0
+                self.accumulator.replace(text)
+                self.onTranscript?(self.accumulator.text)
+            } ended: { [weak self] error in
+                guard let self, id == self.generation, self.listening else { return }
+                self.setTranscriber(nil)
+                self.restart(id: id, after: error)
+            })
+            return
+        }
+        #endif
         guard let recognizer, recognizer.isAvailable else {
             onProblem?("Speech recognition isn't available. Turn on Dictation in System Settings → Keyboard.")
             return
@@ -216,10 +253,15 @@ final class Listener {
         }
         guard isFinal || error != nil else { return }
 
-        // The recognizer gave up (often after silence): start a fresh request.
-        accumulator.commit()
         setRequest(nil)
-        if let error, (error as NSError).code != 1110 {  // 1110: no speech detected
+        // 1110: no speech detected
+        restart(id: id, after: (error as NSError?)?.code == 1110 ? nil : error)
+    }
+
+    /// The recognizer gave up (often after silence): starts a fresh one.
+    private func restart(id: Int, after error: Error?) {
+        accumulator.commit()
+        if let error {
             failures += 1
             if failures >= 4 {
                 onProblem?("Speech recognition keeps failing: \(error.localizedDescription) Check that Dictation is on in System Settings → Keyboard.")

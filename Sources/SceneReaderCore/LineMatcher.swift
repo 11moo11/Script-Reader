@@ -174,6 +174,17 @@ public struct LineMatcher {
             spokeAnything: true)
     }
 
+    /// `result` with these words heard as well.
+    fileprivate func adding(_ words: Set<Int>, to result: Result) -> Result {
+        guard !words.isSubset(of: result.heard) else { return result }
+        var all = result
+        all.heard.formUnion(words)
+        let n = tokens.count, tail = n >= 4 ? 2 : 1
+        all.coverage = max(result.coverage, Double(owner.filter(all.heard.contains).count) / Double(max(1, n)))
+        all.reachedEnd = result.reachedEnd || owner.suffix(tail).contains(where: all.heard.contains)
+        return all
+    }
+
     // MARK: - Cutting in
 
     /// What the actor has said of this line while `cue` was still being
@@ -239,6 +250,33 @@ public struct LineMatcher {
     }
 }
 
+/// Follows a line as it is spoken. The recognizer changes its mind about words
+/// it has already heard, so a word that was there for a moment stays.
+public struct LineProgress {
+    /// Shorter than this, a word was a wrong guess.
+    static let settling: TimeInterval = 0.5
+
+    public let matcher: LineMatcher
+    private var since: [Int: TimeInterval] = [:]
+    /// Words that would have gone out again after settling.
+    public private(set) var rescued: Set<Int> = []
+
+    public init(line: String) { matcher = LineMatcher(line: line) }
+
+    /// `time` in seconds, from any starting point.
+    public mutating func hear(_ transcript: String, at time: TimeInterval) -> LineMatcher.Result {
+        let result = matcher.match(transcript)
+        // A lone word in the middle of nothing may have matched by accident.
+        let kept = Set(since.filter { word, start in
+            time - start >= Self.settling && (word == 0 || since[word - 1] != nil || since[word + 1] != nil)
+        }.keys)
+        rescued.formUnion(kept.subtracting(result.heard))
+        let all = matcher.adding(kept, to: result)
+        since = Dictionary(uniqueKeysWithValues: all.heard.map { ($0, since[$0] ?? time) })
+        return all
+    }
+}
+
 /// The speech recognizer often restarts its transcript after a pause. This
 /// keeps the earlier part so the line is still matched as a whole.
 public struct TranscriptAccumulator {
@@ -269,6 +307,10 @@ public struct TranscriptAccumulator {
         }
         if ends { hasEnded = true }
     }
+
+    /// For a recognizer that never restarts by itself: `text` is all it heard
+    /// since the last `commit`.
+    public mutating func replace(_ text: String) { current = text }
 
     /// Whether `new` can't be `old` with some words added or heard better.
     private static func isRestart(_ new: [String], after old: [String]) -> Bool {

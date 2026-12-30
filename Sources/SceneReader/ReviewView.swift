@@ -83,7 +83,7 @@ struct ReviewView: View {
 }
 
 /// Plays back one take at a time.
-private final class TakePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
+final class TakePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var playing: URL?
     private var player: AVAudioPlayer?
 

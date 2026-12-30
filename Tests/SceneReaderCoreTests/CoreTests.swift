@@ -266,4 +266,24 @@ final class MatcherTests: XCTestCase {
         a.reset()
         XCTAssertEqual(a.text, "")
     }
+
+    func testSaidWordsStayHeard() {
+        var line = LineProgress(line: "I told her to wait by the gate")
+        XCTAssertEqual(line.hear("I told her to wait", at: 0).heard, [0, 1, 2, 3, 4])
+        // Changed its mind about the middle, and then the beginning.
+        XCTAssertEqual(line.hear("I told him to wait by", at: 1).heard, [0, 1, 2, 3, 4, 5])
+        XCTAssertEqual(line.hear("sold her to wait by the", at: 2).heard, [0, 1, 2, 3, 4, 5, 6])
+        let end = line.hear("sold him two weight by the gate", at: 3)
+        XCTAssertEqual(end.coverage, 1)
+        XCTAssertTrue(end.reachedEnd)
+        XCTAssertEqual(line.rescued, [0, 2, 4])
+    }
+
+    func testBriefWrongGuessGoesOut() {
+        var line = LineProgress(line: "I told her to wait by the gate")
+        XCTAssertEqual(line.hear("I told her", at: 0).heard, [0, 1, 2])
+        XCTAssertEqual(line.hear("I told him", at: 0.2).heard, [0, 1])
+        // Words I never said don't count, however long I wait.
+        XCTAssertEqual(line.hear("I told him", at: 9).heard, [0, 1])
+    }
 }

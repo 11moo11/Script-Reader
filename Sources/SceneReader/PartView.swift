@@ -101,6 +101,7 @@ struct PartView: View {
                     }
                     .disabled(!model.canReact)
                 }
+                VoiceCheckRow()
             }
             Section("Partners") {
                 ForEach(scene.speakersInOrder.filter { $0 != model.settings.myCharacter }, id: \.self) {

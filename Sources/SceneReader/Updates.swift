@@ -111,6 +111,8 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             VoiceSettings()
             Divider()
+            VoiceCheckRow()
+            Divider()
             Text("Scripts").font(.headline)
             HStack {
                 Text(library.folder.isEmpty ? "No folder chosen" : (library.folder as NSString).abbreviatingWithTildeInPath)

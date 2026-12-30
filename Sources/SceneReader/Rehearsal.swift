@@ -69,7 +69,8 @@ final class Rehearsal: ObservableObject {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SceneReader-takes-\(UUID().uuidString)")
     private let speaker = Speaker()
     private let listener = Listener()
-    private var matcher = LineMatcher(line: "")
+    private var progress = LineProgress(line: "")
+    private var matcher: LineMatcher { progress.matcher }
     private var microphoneReady = false
     /// Changes whenever the current line changes, to ignore late callbacks.
     private var turn = 0
@@ -358,7 +359,7 @@ final class Rehearsal: ObservableObject {
                 try? await Task.sleep(for: .seconds(0.05))
                 guard !Task.isCancelled, let self else { return }
                 guard let left = self.speaker.remainingTime, left <= window else { continue }
-                self.matcher = LineMatcher(line: next.spoken)
+                self.progress = LineProgress(line: next.spoken)
                 self.cue = cue
                 self.canCutIn = true
                 self.listener.beginListening(hints: self.hints)
@@ -391,14 +392,17 @@ final class Rehearsal: ObservableObject {
 
     private func listen(to element: ScriptElement) {
         phase = .mine
-        matcher = LineMatcher(line: element.spoken)
+        progress = LineProgress(line: element.spoken)
         guard microphoneReady else { return }
         listener.beginListening(hints: hints)
         lastTake = nil
         watchTone()
     }
 
-    private var hints: [String] {
+    private var hints: [String] { Self.hints(for: matcher) }
+
+    /// The words of a line that help the recognizer.
+    static func hints(for matcher: LineMatcher) -> [String] {
         Array(matcher.words.map { $0.trimmingCharacters(in: .punctuationCharacters) }
             .filter { $0.count > 3 }.prefix(100))
     }
@@ -414,7 +418,7 @@ final class Rehearsal: ObservableObject {
         let text = cue.map { matcher.removing(cue: $0, from: text) } ?? text
         guard text != transcript else { return }
         transcript = text
-        heard = matcher.match(text)
+        heard = progress.hear(text, at: ProcessInfo.processInfo.systemUptime)
         advanceTimer?.cancel()
         guard let quiet = matcher.quietNeeded(heard, threshold: options.strictness) else { return }
         let current = turn

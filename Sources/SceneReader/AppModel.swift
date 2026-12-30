@@ -550,6 +550,12 @@ final class AppModel: ObservableObject {
         session.start(at: index)
     }
 
+    /// Lines of mine that are long enough to try the microphone on.
+    var linesToTry: [String] {
+        let mine = script?.scenes.flatMap(\.elements).filter { $0.kind == .dialogue && $0.speaker == settings.myCharacter } ?? []
+        return mine.map(\.spoken).filter { (8...35).contains($0.split(separator: " ").count) }
+    }
+
     func endRehearsal() {
         rehearsal?.shutDown()
         rehearsal = nil

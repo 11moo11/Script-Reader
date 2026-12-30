@@ -13,8 +13,9 @@ Requires macOS 14 or later and Apple's command line tools
 ./build.sh && open "Scene Reader.app"
 ```
 
-The first time you rehearse, allow the microphone and speech recognition.
-Speech recognition also needs **Dictation** switched on in System Settings →
+The first time you rehearse, allow the microphone, and speech recognition if asked.
+macOS 26 and later has a steadier recognizer, which is used when its English model is
+on the Mac. The older one also needs **Dictation** switched on in System Settings →
 Keyboard. You can drag the built app into your Applications folder.
 
 ## Updating
@@ -130,6 +131,17 @@ section or from Settings. It is
 It hears angry, sad, happy, afraid, disgusted, surprised or neutral, and nothing
 finer. Restrained acting often sounds neutral to it, and it can be wrong, so treat
 it as a second opinion. Recordings of you are deleted when you leave the rehearsal.
+
+### Voice Check
+
+If words go missing or the tone seems off, press **Check My Voice…** in Settings or on
+a part's Practice page.
+
+- **Words**: say a line and see what the Mac hears, which words it missed, and whether
+  the microphone is too quiet, too loud or too noisy. **Copy Report** copies the details.
+- **Feelings**: say a sentence plainly, then with each feeling. You see what the reader
+  heard and what measurably changed in your voice (volume, pace, pitch), which tells a
+  reading it missed from one that could go further.
 
 ### Pronunciations
 
