@@ -47,9 +47,9 @@ struct RehearsalView: View {
             VStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 130)
                 Color.black
-                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .clear, location: rehearsal.showsTone ? 0.22 : 0.45)],
+                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .clear, location: 0.45)],
                                startPoint: .top, endPoint: .bottom)
-                    .frame(height: rehearsal.showsTone ? 300 : 235)
+                    .frame(height: 235)
             }
         }
     }
@@ -67,7 +67,18 @@ struct RehearsalView: View {
     // MARK: - Lyrics
 
     private var lyrics: some View {
-        ScrollViewReader { proxy in
+        GeometryReader { room in lyrics(in: room.size) }
+    }
+
+    /// How wide the lines get.
+    private static let measure: CGFloat = 804
+
+    private func lyrics(in room: CGSize) -> some View {
+        // The tone goes in the margin. The lines stay in the middle while
+        // there is room, and move over for it when there isn't.
+        let trailing = rehearsal.showsTone ? ToneBesideLine.gap + ToneBesideLine.width + 20 : 48
+        let leading = max(48, min(trailing, room.width - Self.measure - trailing))
+        return ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: scrolling to a line needs every height to be exact.
                 VStack(alignment: .leading, spacing: 30) {
@@ -86,16 +97,18 @@ struct RehearsalView: View {
                                       heard: position == rehearsal.index ? rehearsal.heard.heard : [],
                                       mineColor: theme.spotlight ?? Color(red: 1, green: 0.84, blue: 0.45))
                                 .equatable()
+                                .overlay { tone(beside: i, at: position) }
                         }
                             .id(i)
                             .contentShape(Rectangle())
                             .onTapGesture { rehearsal.jump(to: i) }
                     }
                 }
-                .padding(.horizontal, 48)
+                .padding(.leading, leading)
+                .padding(.trailing, trailing)
                 .padding(.top, 60)
                 .padding(.bottom, 320)
-                .frame(maxWidth: 900)
+                .frame(maxWidth: Self.measure + leading + trailing)
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.never)
@@ -108,12 +121,9 @@ struct RehearsalView: View {
                 try? await Task.sleep(for: .seconds(0.7))
                 if !Task.isCancelled { scroll(proxy, animated: false) }
             }
-            .background {
-                // Stay on the line when the window or the tone panel changes the room there is.
-                GeometryReader { room in
-                    Color.clear.onChange(of: room.size) { DispatchQueue.main.async { scroll(proxy, animated: false) } }
-                }
-            }
+            // Stay on the line when the window or the tone changes the room there is.
+            .onChange(of: room) { DispatchQueue.main.async { scroll(proxy, animated: false) } }
+            .onChange(of: rehearsal.showsTone) { DispatchQueue.main.async { scroll(proxy) } }
             .onChange(of: rehearsal.heard.heard.count) { _, _ in
                 // Follow along inside a speech too long to fit the window.
                 if let i = rehearsal.currentElement, isLong(i) { scroll(proxy) }
@@ -121,15 +131,33 @@ struct RehearsalView: View {
         }
     }
 
+    /// How I sound on the line I'm saying, and how I sounded on those I've said.
+    @ViewBuilder private func tone(beside i: Int, at position: Int) -> some View {
+        let element = rehearsal.scene.elements[i]
+        let isLive = position == rehearsal.index && rehearsal.phase == .mine
+        if rehearsal.showsTone, element.speaker == rehearsal.me, isLive || rehearsal.takes[element.id]?.isJudged == true {
+            GeometryReader { line in
+                // Next to the words, below my name. In a long speech, where I am in it.
+                let place = !isLong(i) ? 0.5 : isLive ? progress(in: i) : 1
+                ToneBesideLine(rehearsal: rehearsal, id: element.id, isLive: isLive)
+                    .offset(x: line.size.width + ToneBesideLine.gap,
+                            y: 11 + max(0, line.size.height - 22 - ToneBesideLine.height) * place)
+            }
+        }
+    }
+
     private func isLong(_ i: Int) -> Bool { rehearsal.scene.elements[i].spoken.count > 450 }
+
+    /// How far into the current line I am, 0...1.
+    private func progress(in i: Int) -> Double {
+        let words = rehearsal.scene.elements[i].spoken.split(whereSeparator: \.isWhitespace).count
+        return min(1, Double((rehearsal.heard.heard.max() ?? -1) + 1) / Double(max(1, words)))
+    }
 
     private func scroll(_ proxy: ScrollViewProxy, animated: Bool = true) {
         guard let i = rehearsal.currentElement else { return }
         var anchor = UnitPoint(x: 0, y: 0.4)
-        if isLong(i) {
-            let words = rehearsal.scene.elements[i].spoken.split(whereSeparator: \.isWhitespace).count
-            anchor.y = min(1, Double((rehearsal.heard.heard.max() ?? -1) + 1) / Double(max(1, words)))
-        }
+        if isLong(i) { anchor.y = progress(in: i) }
         withAnimation(animated ? .smooth(duration: 0.55) : nil) { proxy.scrollTo(i, anchor: anchor) }
     }
 
@@ -184,7 +212,6 @@ struct RehearsalView: View {
     private var footer: some View {
         VStack(spacing: 14) {
             status.frame(height: 30)
-            if rehearsal.showsTone { ToneMeterView(rehearsal: rehearsal, meter: rehearsal.meter) }
             // Equal sides keep Pause in the middle.
             HStack(alignment: .top, spacing: 0) {
                 HStack(alignment: .top, spacing: 4) {

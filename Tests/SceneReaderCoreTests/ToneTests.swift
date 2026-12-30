@@ -102,4 +102,10 @@ final class ToneTests: XCTestCase {
         client.listen(to: file.appendingPathExtension("gone")) { XCTAssertNil($0); missing.fulfill() }
         wait(for: [heard, missing], timeout: 60)
     }
+
+    func testWholeLineIsNamedLikeLive() {
+        XCTAssertEqual(LiveTone(HeardTone(scores: [.sad: 0.45, .neutral: 0.3])).words, "Slightly sad")
+        XCTAssertEqual(LiveTone(HeardTone(scores: [.neutral: 0.9])).words, "Even")
+        XCTAssertEqual(LiveTone(nil).words, "Hard to read")
+    }
 }

@@ -84,6 +84,9 @@ public struct LiveTone: Equatable {
 
     public init() {}
 
+    /// A whole line, once it has been judged. Nil if that didn't work.
+    public init(_ heard: HeardTone?) { scores = heard?.scores ?? [:] }
+
     public mutating func add(_ heard: HeardTone) {
         guard let old = scores else { return scores = heard.scores }
         scores = Dictionary(uniqueKeysWithValues: Emotion.allCases.map {

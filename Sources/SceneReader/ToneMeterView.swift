@@ -47,75 +47,42 @@ final class ToneTrail: ObservableObject {
     }
 }
 
-/// My line as it sounds: taller bars are louder, and their colour is the
-/// feeling. Afterwards, how the whole line came across.
-struct ToneMeterView: View {
-    @ObservedObject var rehearsal: Rehearsal
-    @ObservedObject var meter: ToneMeter
+/// In the margin beside a line of mine. While I say it, taller bars are louder
+/// and their colour is the feeling. Afterwards, one word for the whole line.
+struct ToneBesideLine: View {
+    static let gap: CGFloat = 26, width: CGFloat = 170, height: CGFloat = 60
 
-    private var isLive: Bool { rehearsal.phase == .mine }
-    private var take: (id: Int, take: Rehearsal.Take)? {
-        guard !isLive, let id = rehearsal.lastTake else { return nil }
-        return rehearsal.takes[id].map { (id, $0) }
-    }
-
-    /// What I'm going for in this line, or in the one I just said.
-    private var aim: String? {
-        if let take { return rehearsal.aims[take.id] }
-        return isLive ? rehearsal.currentElement.flatMap { rehearsal.aims[rehearsal.scene.elements[$0].id] } : nil
-    }
-
-    private var feeling: Emotion? { isLive ? meter.tone.feeling : take?.take.heard?.feeling }
-
-    private var words: String {
-        if isLive { return meter.tone.words }
-        guard let take else { return "Your tone" }
-        guard take.take.isJudged else { return "Listening…" }
-        return feeling.map { $0 == .neutral ? "Even" : $0.rawValue.capitalized } ?? "Hard to read"
-    }
-
-    private var detail: String {
-        if let take, take.take.isJudged {
-            guard let aim else { return HeardTone.remark(take.take.heard) }
-            return "Aim: \(aim). " + ToneReview(note: aim, heard: take.take.heard, sound: take.take.sound,
-                                                usual: .usual(rehearsal.takes.values.map(\.sound))).remark
-        }
-        if let aim { return "Aim: \(aim)" }
-        return isLive || take != nil ? "" : "Shows here while you say your line."
-    }
+    let rehearsal: Rehearsal
+    /// The line, by element id.
+    let id: Int
+    let isLive: Bool
 
     var body: some View {
-        HStack(spacing: 18) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isLive ? "Sounds" : take == nil ? "" : "Came across").font(.caption).foregroundStyle(.white.opacity(0.65))
-                Text(words)
-                    .font(.title3.bold())
-                    .foregroundStyle(Self.colour(feeling))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.3), value: words)
-            }
-            .frame(width: 150, alignment: .leading)
-            Ribbon(trail: meter.trail).frame(height: 46).opacity(isLive ? 1 : 0.55)
-            if !detail.isEmpty {
-                Text(detail)
-                    .font(.callout)
-                    .foregroundStyle(.white.opacity(0.8))
-                    .lineLimit(3)
-                    .help(detail)
-                    .frame(width: 210, alignment: .leading)
+        Group {
+            if isLive {
+                LiveToneView(meter: rehearsal.meter, trail: rehearsal.meter.trail)
+            } else if let take = rehearsal.takes[id] {
+                // Named as it was while I spoke, or it would seem to change its mind.
+                let tone = LiveTone(take.heard)
+                HStack(spacing: 8) {
+                    Circle().frame(width: 8, height: 8)
+                    Text(tone.words).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(Self.colour(tone.feeling))
+                .help(detail(take))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Came across as: \(tone.words)")
+                .transition(.opacity)
             }
         }
-        .padding(.horizontal, 18)
-        .frame(height: 72)
-        .frame(maxWidth: 760)
-        .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 24)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Tone")
-        .accessibilityValue([words, detail].filter { !$0.isEmpty }.joined(separator: ". "))
-        .help("A computer's guess at broad feelings. It misses subtle acting.")
+        .frame(width: Self.width, height: Self.height, alignment: .leading)
+        .animation(.easeOut(duration: 0.3), value: isLive)
+    }
+
+    private func detail(_ take: Rehearsal.Take) -> String {
+        guard let aim = rehearsal.aims[id] else { return HeardTone.remark(take.heard) }
+        return "Aim: \(aim). " + ToneReview(note: aim, heard: take.heard, sound: take.sound,
+                                            usual: .usual(rehearsal.takes.values.map(\.sound))).remark
     }
 
     /// Light enough for a dark page. The word next to it says the same.
@@ -133,6 +100,30 @@ struct ToneMeterView: View {
     }
 }
 
+private struct LiveToneView: View {
+    @ObservedObject var meter: ToneMeter
+    @ObservedObject var trail: ToneTrail
+
+    var body: some View {
+        // Nothing until I speak.
+        if !trail.bars.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Ribbon(trail: trail).frame(height: 32)
+                Text(meter.tone.words)
+                    .font(.title3.bold())
+                    .foregroundStyle(ToneBesideLine.colour(meter.tone.feeling))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.3), value: meter.tone.words)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Tone")
+            .accessibilityValue(meter.tone.words)
+        }
+    }
+}
+
 private struct Ribbon: View {
     @ObservedObject var trail: ToneTrail
 
@@ -143,10 +134,7 @@ private struct Ribbon: View {
             for (i, bar) in shown.enumerated() {
                 let height = max(3, CGFloat(min(1, bar.level)) * size.height)
                 let box = CGRect(x: CGFloat(i) * step, y: middle - height / 2, width: 3, height: height)
-                context.fill(Path(roundedRect: box, cornerRadius: 1.5), with: .color(ToneMeterView.colour(bar.feeling)))
-            }
-            if shown.isEmpty {
-                context.fill(Path(CGRect(x: 0, y: middle - 0.5, width: size.width, height: 1)), with: .color(.white.opacity(0.2)))
+                context.fill(Path(roundedRect: box, cornerRadius: 1.5), with: .color(ToneBesideLine.colour(bar.feeling)))
             }
         }
     }

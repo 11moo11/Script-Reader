@@ -54,8 +54,6 @@ final class Rehearsal: ObservableObject {
     /// How I sound at this moment, while `showsTone`.
     let meter = ToneMeter()
     @Published private(set) var showsTone: Bool
-    /// The line I finished last, by element id, until I start another.
-    @Published private(set) var lastTake: Int?
 
     private let voices: [String: (voice: String, pitch: Float)]
     /// How to say each line, by element id.
@@ -251,7 +249,6 @@ final class Rehearsal: ObservableObject {
         guard (try? TakeSound.wav(samples[speech], rate: rate).write(to: file)) != nil else { return nil }
         let take = Take(recording: file, sound: sound)
         takes[id] = take
-        lastTake = id
         return (id, take)
     }
 
@@ -385,7 +382,6 @@ final class Rehearsal: ObservableObject {
         transcript = ""
         index += 1
         phase = .mine
-        lastTake = nil
         watchTone()
         hear(said)
     }
@@ -395,7 +391,6 @@ final class Rehearsal: ObservableObject {
         progress = LineProgress(line: element.spoken)
         guard microphoneReady else { return }
         listener.beginListening(hints: hints)
-        lastTake = nil
         watchTone()
     }
 
