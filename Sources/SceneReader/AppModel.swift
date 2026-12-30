@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     @AppStorage("readDirections") var readDirections = false
     @AppStorage("hideMyLines") var hideMyLines = false
     @AppStorage("cutIn") var cutIn = true
+    @AppStorage("cutInWindow") var cutInWindow = 3.0
     @AppStorage("strictness") var strictness = 0.7
     @AppStorage("rate") var rate = 1.0
     @AppStorage("lastScript") private var lastScript = ""
@@ -144,7 +145,7 @@ final class AppModel: ObservableObject {
         let session = Rehearsal(
             scene: script.scenes[settings.sceneID], me: me, voices: voiceAssignments(),
             options: .init(cuesOnly: mode == .cuesOnly, readDirections: readDirections,
-                           hideMyLines: hideMyLines, cutIn: cutIn, strictness: strictness, rate: rate))
+                           hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate))
         rehearsal = session
         session.start(at: index)
     }

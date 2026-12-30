@@ -157,6 +157,21 @@ struct SetupView: View {
                     .frame(maxWidth: 320)
                     Toggle("Hide my lines until I say them", isOn: $model.hideMyLines)
                     Toggle("Let me cut in near the end of my partner's line", isOn: $model.cutIn)
+                    LabeledContent("How early I can cut in") {
+                        Slider(value: Binding(
+                            get: { model.cutInWindow },
+                            // Half seconds, without the tick marks that `step` draws.
+                            set: { model.cutInWindow = ($0 * 2).rounded() / 2 }
+                        ), in: 1...10) {
+                            EmptyView()
+                        } minimumValueLabel: { Text("1 s") } maximumValueLabel: { Text("10 s") }
+                        .frame(width: 280)
+                        Text("\(model.cutInWindow.formatted()) s")
+                            .fixedSize()
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .disabled(!model.cutIn)
                     Toggle("Read stage directions aloud", isOn: $model.readDirections)
                         .disabled(model.mode == .cuesOnly)
                     LabeledContent("How exact I must be") {

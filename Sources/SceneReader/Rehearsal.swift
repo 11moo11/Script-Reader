@@ -9,7 +9,9 @@ final class Rehearsal: ObservableObject {
         var cuesOnly: Bool
         var readDirections: Bool
         var hideMyLines: Bool
-        var cutIn: Bool
+        /// How long before the end of a partner's line I can cut in, in
+        /// seconds, or nil if I can't.
+        var cutInWindow: Double?
         var strictness: Double
         var rate: Double
     }
@@ -41,8 +43,6 @@ final class Rehearsal: ObservableObject {
     private var turn = 0
     private var advanceTimer: DispatchWorkItem?
 
-    /// How long before the end of a partner's line I can cut in, in seconds.
-    private static let cutInWindow = 3.0
     private var cutInWatch: Task<Void, Never>?
     /// The partner's line, when listening began while it was being spoken.
     private var cue: String?
@@ -171,14 +171,14 @@ final class Rehearsal: ObservableObject {
 
     /// Starts listening shortly before the partner finishes, if I'm next.
     private func watchForCutIn(cue: String) {
-        guard options.cutIn, microphoneReady, playlist.indices.contains(index + 1) else { return }
+        guard let window = options.cutInWindow, microphoneReady, playlist.indices.contains(index + 1) else { return }
         let next = scene.elements[playlist[index + 1]]
         guard next.speaker == me else { return }
         cutInWatch = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(0.05))
                 guard !Task.isCancelled, let self else { return }
-                guard let left = self.speaker.remainingTime, left <= Self.cutInWindow else { continue }
+                guard let left = self.speaker.remainingTime, left <= window else { continue }
                 self.matcher = LineMatcher(line: next.spoken)
                 self.cue = cue
                 self.canCutIn = true
