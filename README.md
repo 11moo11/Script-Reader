@@ -17,6 +17,13 @@ The first time you rehearse, allow the microphone and speech recognition.
 Speech recognition also needs **Dictation** switched on in System Settings →
 Keyboard. You can drag the built app into your Applications folder.
 
+## Updating
+
+Open **Scene Reader → Settings** (⌘,) and press **Check for Updates**. The app
+downloads the latest source from this repository, builds it on your Mac and
+replaces itself, so it needs the command line tools above. macOS asks for the
+microphone and speech recognition again after each update.
+
 ## Using it
 
 1. Drop in your script (PDF or `.txt`).

@@ -11,6 +11,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN" "$APP/Contents/MacOS/SceneReader"
 cp Info.plist "$APP/Contents/Info.plist"
+# Record which version this is, for the updater.
+COMMIT="${SR_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
+plutil -insert SRCommit -string "$COMMIT" "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"
 
 echo
