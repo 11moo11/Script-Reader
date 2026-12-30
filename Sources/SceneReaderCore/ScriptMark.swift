@@ -39,6 +39,14 @@ public struct ScriptMark: Codable, Equatable, Identifiable {
         return result
     }
 
+    /// The same, where characters may go by other names: "Josef is resigned".
+    public static func subject(of text: String, among names: [String], called others: [String: [String]]) -> (name: String, note: String)? {
+        var owner: [String: String] = [:]
+        for name in names { for other in others[name] ?? [] { owner[other] = name } }
+        for name in names { owner[name] = name }
+        return subject(of: text, among: Array(owner.keys)).map { (owner[$0.name]!, $0.note) }
+    }
+
     /// Splits "Father is resigned" into whom it is about and what to play.
     public static func subject(of text: String, among names: [String]) -> (name: String, note: String)? {
         for name in names.sorted(by: { $0.count > $1.count }) {

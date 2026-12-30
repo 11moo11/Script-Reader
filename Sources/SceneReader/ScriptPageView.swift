@@ -167,7 +167,8 @@ struct MarkEditor: View {
         .onAppear { isWriting = true }
         // "Father is resigned" is about Father, unless I say otherwise.
         .onChange(of: mark.text) {
-            if mark.about == nil, let found = ScriptMark.subject(of: mark.text, among: scene.speakersInOrder) {
+            if mark.about == nil, let found = ScriptMark.subject(of: mark.text, among: scene.speakersInOrder,
+                                                                    called: model.settings.otherNames ?? [:]) {
                 mark.about = found.name
             }
         }
@@ -188,7 +189,8 @@ struct MarkEditor: View {
     private func save() {
         guard !text.isEmpty else { return }
         mark.text = text
-        if let about = mark.about, let found = ScriptMark.subject(of: text, among: [about]) { mark.text = found.note }
+        if let about = mark.about, let found = ScriptMark.subject(of: text, among: [about],
+                                                                 called: model.settings.otherNames ?? [:]) { mark.text = found.note }
         model.save(mark)
         close()
     }

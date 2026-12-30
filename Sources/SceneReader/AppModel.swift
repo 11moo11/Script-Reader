@@ -14,6 +14,8 @@ struct ScriptSettings: Codable {
     var notes: [String: String]?
     /// How names sound, by name. Optional for the same reason.
     var sounds: [String: String]?
+    /// What else characters are called: "Josef" for Father.
+    var otherNames: [String: [String]]?
     /// Voices put on for one part only, by scene and character.
     var sceneVoices: [Int: [String: String]]?
     /// What I wrote in the margins.
@@ -33,6 +35,8 @@ final class AppModel: ObservableObject {
     @Published var script: Script?
     /// Names in the script that may need a pronunciation.
     @Published private(set) var names: [ScriptName] = []
+    /// What characters seem to be called besides their role.
+    @Published private(set) var suggestedNames: [String: [String]] = [:]
     @Published var fileName = ""
     /// Blurred first page of the script, shown behind the rehearsal.
     @Published var backdrop: CGImage?
@@ -192,6 +196,7 @@ final class AppModel: ObservableObject {
             checker.checkSpelling(of: word, startingAt: 0, language: "en", wrap: false,
                                   inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
         }
+        suggestedNames = Pronunciation.otherNames(in: parsed, names: names)
         settings = saved
     }
 
@@ -205,6 +210,7 @@ final class AppModel: ObservableObject {
         stopRecording()
         script = nil
         names = []
+        suggestedNames = [:]
         backdrop = nil
         fileName = ""
         lastScript = ""
@@ -264,6 +270,22 @@ final class AppModel: ObservableObject {
         var sounds = settings.sounds ?? [:]
         sounds[name] = sound.isEmpty ? nil : sound
         if sounds != settings.sounds ?? [:] { settings.sounds = sounds }
+    }
+
+    func addName(_ name: String, to character: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        // Names are only respelled where they are capitalised.
+        let word = name.prefix(1).uppercased() + name.dropFirst()
+        var known = Pronunciation.spokenWords(of: character) + [character]
+        known += settings.otherNames?[character] ?? []
+        guard !word.isEmpty, !known.contains(where: { $0.lowercased() == word.lowercased() }) else { return }
+        settings.otherNames = (settings.otherNames ?? [:]).merging([character: [word]]) { $0 + $1 }
+    }
+
+    /// The name's pronunciation goes too, unless someone else has the name.
+    func removeName(_ name: String, from character: String) {
+        settings.otherNames?[character]?.removeAll { $0 == name }
+        if settings.otherNames?.values.contains(where: { $0.contains(name) }) != true { setSound("", for: name) }
     }
 
     /// Says a name on its own and in a sentence, in a partner's voice.

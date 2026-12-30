@@ -61,6 +61,57 @@ public enum Pronunciation {
         return result
     }
 
+    /// The words of a character's name worth respelling: "Vera" of "Aunt
+    /// Vera", or "Father" when a role is all there is.
+    public static func spokenWords(of character: String) -> [String] {
+        let all = words(in: character).filter { $0.count > 1 && !numerals.contains($0.lowercased()) }
+        let names = all.filter { !roles.contains($0.lowercased()) }
+        return names.isEmpty ? Array(all.suffix(1)) : names
+    }
+
+    /// What characters known only by a role seem to be called: "Josef" for
+    /// Father, if people say "Josef, wait" when they talk with him. `names` are
+    /// the ones found in the script.
+    public static func otherNames(in script: Script, names: [ScriptName]) -> [String: [String]] {
+        let unnamed = Set(script.characters.map(\.name).filter { name in
+            spokenWords(of: name).allSatisfy { roles.contains($0.lowercased()) }
+        })
+        let candidates = Dictionary(names.filter { !$0.isCharacter }.map { ($0.word.lowercased(), $0.word) },
+                                    uniquingKeysWith: { first, _ in first })
+        guard !unnamed.isEmpty, !candidates.isEmpty else { return [:] }
+        var votes: [String: [String: Int]] = [:]
+        var callers: [String: Set<String>] = [:]
+        for scene in script.scenes {
+            let lines = scene.elements.filter { $0.kind == .dialogue && $0.speaker != nil }
+            for (i, line) in lines.enumerated() {
+                for name in addressed(in: line.spoken) where candidates[name] != nil {
+                    callers[name, default: []].insert(line.speaker!)
+                    let before = lines[..<i].last { $0.speaker != line.speaker }?.speaker
+                    let after = lines[(i + 1)...].first { $0.speaker != line.speaker }?.speaker
+                    for other in Set([before, after].compactMap { $0 }) { votes[name, default: [:]][other, default: 0] += 1 }
+                }
+            }
+        }
+        var result: [String: [String]] = [:]
+        for (name, all) in votes {
+            // Nobody calls out their own name.
+            let ranked = all.filter { !callers[name]!.contains($0.key) }.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
+            guard let best = ranked.first, best.value >= 2, unnamed.contains(best.key),
+                  ranked.count == 1 || ranked[1].value < best.value else { continue }
+            result[best.key, default: []].append(candidates[name]!)
+        }
+        return result.mapValues { $0.sorted() }
+    }
+
+    /// Lowercase names that someone is called by: "Josef, wait", "Now, Anna, I'm here", "Come here, Pavel!"
+    private static func addressed(in text: String) -> Set<String> {
+        let pattern = #"(?:^|[.!?,—-])\s*(\p{Lu}\p{L}+)\s*(?=[,!?.]|$)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        return Set(regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+            Range($0.range(at: 1), in: text).map { text[$0].lowercased() }
+        })
+    }
+
     /// Words without a possessive ending. Contractions are left out.
     private static func words(in text: String) -> [String] {
         text.split { !($0.isLetter || $0 == "'" || $0 == "’") }.compactMap { raw in
@@ -76,6 +127,7 @@ public enum Pronunciation {
         return word == word.uppercased() || word.dropFirst().allSatisfy(\.isLowercase)
     }
 
+    private static let numerals: Set<String> = ["ii", "iii", "iv", "vi", "vii", "viii", "ix"]
     private static let roles: Set<String> = [
         "father", "mother", "child", "children", "man", "woman", "boy", "girl", "rabbi", "priest",
         "loudspeaker", "voice", "narrator", "chorus", "guard", "soldier", "doctor", "nurse", "teacher",

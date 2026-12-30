@@ -20,6 +20,35 @@ final class PronunciationTests: XCTestCase {
         XCTAssertEqual(names.first { $0.word == "Raja" }?.count, 1)
     }
 
+    func testWordsToRespell() {
+        XCTAssertEqual(["Father", "Aunt Vera", "Child III", "First Man", "Irena Synkova", "Rabbi"].map(Pronunciation.spokenWords),
+                       [["Father"], ["Vera"], ["Child"], ["Man"], ["Irena", "Synkova"], ["Rabbi"]])
+    }
+
+    func testNoticesWhatPeopleAreCalled() {
+        let script = ScriptParser.parse("""
+        MOTHER: Josef, what do you mean?
+        FATHER: Now, Anna, I'm here. Prague, they say.
+        VERA: Anna, wait.
+        MOTHER: Josef, it can't be true.
+        FATHER: We knew, Honza.
+        VERA: Please, Anna!
+        MOTHER: Not Prague.
+        """)
+        let names = Pronunciation.names(in: script) { ["now", "please", "not", "we"].contains($0) }
+        XCTAssertEqual(Pronunciation.otherNames(in: script, names: names), ["Father": ["Josef"], "Mother": ["Anna"]])
+    }
+
+    func testNotesUseOtherNames() {
+        let called = ["Father": ["Josef"], "Mother": ["Anna"]]
+        let found = ScriptMark.subject(of: "Josef is resigned", among: ["Father", "Mother"], called: called)
+        XCTAssertEqual(found?.name, "Father")
+        XCTAssertEqual(found?.note, "resigned")
+        XCTAssertEqual(ScriptMark.subject(of: "Mother is tired", among: ["Mother"], called: called)?.name, "Mother")
+        // Not in this scene.
+        XCTAssertNil(ScriptMark.subject(of: "Josef is resigned", among: ["Mother"], called: called))
+    }
+
     func testRespellsWholeNames() {
         let sounds = ["Raja": "RYE-ah", "Irca": "eer-tsah", "Will": "Vill", "Anna": " ", "Anna Maria": "AH-nah mah-REE-ah"]
         func say(_ text: String) -> String { Pronunciation.apply(sounds, to: text) }
