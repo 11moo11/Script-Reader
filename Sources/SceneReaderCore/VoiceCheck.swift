@@ -7,6 +7,9 @@ public struct MicrophoneCheck: Equatable {
     public let background: Double
     /// Share of the recording that was too loud to record.
     public let clipped: Double
+    /// How quickly the voice drops away between sounds, in decibels a second.
+    /// An echo fills those gaps. Nil if there were too few to tell.
+    public let fall: Double?
 
     public init?(_ samples: [Float], rate: Double) {
         let frame = max(1, Int(rate * 0.02))
@@ -19,7 +22,47 @@ public struct MicrophoneCheck: Equatable {
         speech = levels[Int(Double(levels.count - 1) * 0.85)]
         background = levels[Int(Double(levels.count - 1) * 0.05)]
         clipped = Double(samples.filter { abs($0) >= 0.99 }.count) / Double(samples.count)
+        fall = Self.fall(samples, rate: rate)
     }
+
+    private static func fall(_ samples: [Float], rate: Double) -> Double? {
+        // Where speech has the most sharp edges, away from rumble and hiss.
+        var filters = [Biquad(highPass: 500, q: 0.54, rate: rate), Biquad(highPass: 500, q: 1.31, rate: rate),
+                       Biquad(lowPass: 2000, q: 0.54, rate: rate), Biquad(lowPass: 2000, q: 1.31, rate: rate)]
+        let frame = max(1, Int(rate * 0.01))
+        var levels: [Double] = [], sum = 0.0, count = 0
+        for sample in samples {
+            var x = Double(sample)
+            for i in filters.indices { x = filters[i].next(x) }
+            sum += x * x
+            count += 1
+            if count == frame {
+                levels.append(10 * log10(max(1e-11, sum / Double(frame))))
+                (sum, count) = (0, 0)
+            }
+        }
+        let sorted = levels.sorted(), step = 5
+        guard levels.count > step else { return nil }
+        let loud = sorted[Int(Double(levels.count - 1) * 0.9)], quiet = sorted[Int(Double(levels.count - 1) * 0.05)]
+        let falls = (0..<(levels.count - step))
+            .filter { levels[$0] > loud - 15 && levels[$0 + step] > quiet + 3 }
+            .map { (levels[$0] - levels[$0 + step]) / (Double(step) * 0.01) }.sorted()
+        return falls.count > 8 ? falls[Int(Double(falls.count - 1) * 0.9)] : nil
+    }
+
+    /// Why the feelings can't be trusted in this room, if they can't. One
+    /// recording says little about echo, so that takes several.
+    public static func roomProblem(_ checks: [MicrophoneCheck]) -> String? {
+        guard let last = checks.last else { return nil }
+        if last.speech - last.background < 15 {
+            return "It's too noisy here to trust the reader. Try a quieter spot, or move closer to the microphone."
+        }
+        let falls = checks.suffix(6).compactMap(\.fall)
+        guard falls.count >= 3, falls.reduce(0, +) / Double(falls.count) < echoLimit else { return nil }
+        return "The room sounds echoey, so the reader may get feelings wrong. Move closer to the microphone, or try a room with carpet and curtains."
+    }
+
+    static let echoLimit = 175.0
 
     public var isGood: Bool { problem == nil }
     public var remark: String { problem ?? "The microphone hears you clearly." }
@@ -152,4 +195,28 @@ private extension [String] {
 
 private extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+/// A standard second-order filter.
+private struct Biquad {
+    private let b0, b1, b2, a1, a2: Double
+    private var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
+
+    init(highPass frequency: Double, q: Double, rate: Double) { self.init(frequency, q, rate, sign: -1) }
+    init(lowPass frequency: Double, q: Double, rate: Double) { self.init(frequency, q, rate, sign: 1) }
+
+    private init(_ frequency: Double, _ q: Double, _ rate: Double, sign: Double) {
+        let w = 2 * Double.pi * frequency / rate, alpha = sin(w) / (2 * q), a0 = 1 + alpha
+        b0 = (1 - sign * cos(w)) / 2 / a0
+        b1 = sign * (1 - sign * cos(w)) / a0
+        b2 = b0
+        a1 = -2 * cos(w) / a0
+        a2 = (1 - alpha) / a0
+    }
+
+    mutating func next(_ x: Double) -> Double {
+        let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        (x2, x1, y2, y1) = (x1, x, y1, y)
+        return y
+    }
 }

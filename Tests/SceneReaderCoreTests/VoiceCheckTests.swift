@@ -55,4 +55,26 @@ final class VoiceCheckTests: XCTestCase {
         XCTAssertTrue(FeelingCheck.summary([changed, changed, same])!.contains("your own ear"))
         XCTAssertTrue(FeelingCheck.summary([same, same, changed])!.contains("go further"))
     }
+
+    /// Bursts of voice with gaps, in a room whose echo takes `echo` seconds to fade by 60 dB.
+    private func room(echo: Double, noise: Float = 0.0003) throws -> MicrophoneCheck {
+        let tone = voice(140, seconds: 3)
+        var level: Float = 0
+        let fade = echo > 0 ? Float(pow(10, -3 / (echo * rate))) : 0
+        let samples = tone.indices.map { i -> Float in
+            // Ends with a second of quiet, as a recording does.
+            level = (i / 7200) % 2 == 0 && i < 96000 ? 1 : level * (echo > 0 ? fade : 0.997)
+            return tone[i] * level + Float.random(in: -noise...noise)
+        }
+        return try XCTUnwrap(MicrophoneCheck(samples, rate: rate))
+    }
+
+    func testRoom() throws {
+        let dry = try room(echo: 0), hall = try room(echo: 0.8), loud = try room(echo: 0, noise: 0.15)
+        XCTAssertNil(MicrophoneCheck.roomProblem([]))
+        XCTAssertNil(MicrophoneCheck.roomProblem([dry, dry, dry]))
+        XCTAssertNil(MicrophoneCheck.roomProblem([hall, hall]), "too few to tell")
+        XCTAssertTrue(try XCTUnwrap(MicrophoneCheck.roomProblem([hall, hall, hall])).contains("echoey"))
+        XCTAssertTrue(try XCTUnwrap(MicrophoneCheck.roomProblem([dry, loud])).contains("noisy"))
+    }
 }

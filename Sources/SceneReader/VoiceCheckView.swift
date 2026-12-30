@@ -52,6 +52,8 @@ final class VoiceCheck: ObservableObject {
     @Published private(set) var level: Float = 0
     @Published private(set) var problem: String?
     @Published private(set) var microphone: MicrophoneCheck?
+    /// Every recording so far, as an echo only shows over several.
+    @Published private var recordings: [MicrophoneCheck] = []
     @Published private(set) var isDone = false
     @Published private(set) var rescued = 0
     @Published private(set) var readings: [Emotion: Reading] = [:]
@@ -67,6 +69,8 @@ final class VoiceCheck: ObservableObject {
     private var isClosed = false
 
     var words: [String] { progress.matcher.words }
+    /// Why the reader can't be trusted here, if it can't.
+    var roomProblem: String? { MicrophoneCheck.roomProblem(recordings) }
     var missed: [String] { words.indices.filter { !heard.heard.contains($0) }.map { words[$0] } }
 
     init(lines: [String], tone: ToneClient?) {
@@ -143,6 +147,7 @@ final class VoiceCheck: ObservableObject {
         listener.stopEngine()
         level = 0
         microphone = MicrophoneCheck(samples, rate: rate)
+        if let microphone { recordings.append(microphone) }
         guard case .feeling(let feeling) = target else { return }
         // If few words were heard, it was still the whole sentence, as far as anyone knows.
         guard let (speech, sound) = TakeSound.measure(samples, rate: rate, words: words.count) else {
@@ -178,6 +183,9 @@ final class VoiceCheck: ObservableObject {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    /// Starts judging the room afresh, as I may have moved.
+    func forgetRoom() { recordings = [] }
+
     static var microphoneName: String { AVCaptureDevice.default(for: .audio)?.localizedName ?? "No microphone" }
 
     /// Everything needed to find out why words went missing.
@@ -194,6 +202,29 @@ final class VoiceCheck: ObservableObject {
     }
 }
 
+/// Someone from CREMA-D, a public collection of actors saying the same
+/// sentence with different feelings.
+private enum ExampleActor: Int, CaseIterable, Identifiable {
+    case first = 1012, second = 1054, third = 1005
+    var id: Int { rawValue }
+
+    var name: String {
+        switch self {
+        case .first: return "Woman, 23"
+        case .second: return "Woman, 36"
+        case .third: return "Man, 29"
+        }
+    }
+
+    func recording(of feeling: Emotion) -> URL? {
+        let codes: [Emotion: String] = [.neutral: "NEU_XX", .angry: "ANG_HI", .sad: "SAD_HI", .happy: "HAP_HI",
+                                        .afraid: "FEA_HI", .disgusted: "DIS_HI"]
+        return codes[feeling].flatMap {
+            Bundle.main.url(forResource: "\(rawValue)_IEO_\($0)", withExtension: "wav", subdirectory: "examples")
+        }
+    }
+}
+
 struct VoiceCheckView: View {
     private enum Page: String, CaseIterable, Identifiable {
         case words = "Words", feelings = "Feelings"
@@ -207,6 +238,7 @@ struct VoiceCheckView: View {
     @StateObject private var player = TakePlayer()
     @State private var page = Page.words
     @State private var hasCopied = false
+    @State private var actor = ExampleActor.first
 
     init(lines: [String], tone: ToneClient?) {
         _check = StateObject(wrappedValue: VoiceCheck(lines: lines, tone: tone))
@@ -246,7 +278,7 @@ struct VoiceCheckView: View {
             }
             .padding(14)
         }
-        .frame(width: 600, height: 660)
+        .frame(width: 640, height: 700)
         .onChange(of: check.recording) { hasCopied = false }
         .onDisappear {
             player.stop()
@@ -339,13 +371,35 @@ struct VoiceCheckView: View {
                 Text("Say it plainly first. Then say it with each feeling, to see what the reader hears and what changes in your voice.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if actor.recording(of: .neutral) != nil {
+                    HStack {
+                        Picker("Hear how far an actor goes", selection: $actor) {
+                            ForEach(ExampleActor.allCases) { Text($0.name).tag($0) }
+                        }
+                        .fixedSize()
+                        .onChange(of: actor) { player.stop() }
+                        Text("They say “It's eleven o'clock.”").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 4)
+                    .help("Recordings from CREMA-D, under the Open Database License")
+                }
             }
             .padding(18)
             List {
                 row(.neutral, "Plain")
                 ForEach(Self.feelings, id: \.self) { row($0, $0.rawValue.capitalized) }
             }
-            if let summary = FeelingCheck.summary(Self.feelings.compactMap(check.check)) {
+            if let problem = check.roomProblem {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Warning")
+                    Text(problem).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("I've Moved") { check.forgetRoom() }
+                        .help("Checks the room again from your next recordings")
+                        .disabled(check.recording != nil)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 10)
+            } else if let summary = FeelingCheck.summary(Self.feelings.compactMap(check.check)) {
                 Text(summary).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 18).padding(.vertical, 10)
             }
@@ -362,6 +416,14 @@ struct VoiceCheckView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
+            if let example = actor.recording(of: feeling) {
+                Button { player.toggle(example) } label: {
+                    Label("Actor", systemImage: player.playing == example ? "stop.fill" : "theatermasks")
+                }
+                .help("Hear an actor do it")
+                .accessibilityLabel("Hear an actor, \(name)")
+                .disabled(check.recording != nil)
+            }
             if let reading {
                 Button { player.toggle(reading.recording) } label: {
                     Image(systemName: player.playing == reading.recording ? "stop.fill" : "play.fill")

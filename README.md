@@ -141,7 +141,12 @@ a part's Practice page.
   the microphone is too quiet, too loud or too noisy. **Copy Report** copies the details.
 - **Feelings**: say a sentence plainly, then with each feeling. You see what the reader
   heard and what measurably changed in your voice (volume, pace, pitch), which tells a
-  reading it missed from one that could go further.
+  reading it missed from one that could go further. Press **Actor** to hear an actor play
+  the same feeling. If the room is too noisy or echoey to trust the reader, it says so;
+  echo takes at least three recordings to notice.
+
+The actors are from [CREMA-D](https://github.com/CheyneyComputerScience/CREMA-D), under
+the [Open Database License](http://opendatacommons.org/licenses/odbl/1.0/).
 
 ### Pronunciations
 
