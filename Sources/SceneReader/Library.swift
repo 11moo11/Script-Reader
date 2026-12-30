@@ -14,6 +14,8 @@ final class Library: ObservableObject {
     @Published private var names = UserDefaults.standard.dictionary(forKey: "productionNames") as? [String: String] ?? [:]
     private var scan: Task<Void, Never>?
 
+    private var readingAhead: Task<Void, Never>?
+
     var folderURL: URL? { folder.isEmpty ? nil : URL(fileURLWithPath: folder) }
     var folderName: String { folderURL?.lastPathComponent ?? "" }
     var folderExists: Bool { !folder.isEmpty && FileManager.default.fileExists(atPath: folder) }
@@ -52,6 +54,27 @@ final class Library: ObservableObject {
             if found != productions { productions = found }
             isScanning = false
             hasScanned = true
+            readAhead()
+        }
+    }
+
+    /// Whether the productions are on screen, which is when to read ahead.
+    var isShowing = false {
+        didSet {
+            if isShowing { readAhead() } else { readingAhead?.cancel() }
+        }
+    }
+
+    /// Reads new scripts one by one, so that they open at once later.
+    private func readAhead() {
+        readingAhead?.cancel()
+        guard isShowing, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        let urls = sorted.map(\.url)
+        readingAhead = Task.detached(priority: .utility) {
+            for url in urls {
+                if Task.isCancelled { return }
+                PDFImporter.readAhead(url)
+            }
         }
     }
 
@@ -144,7 +167,11 @@ struct LibraryView: View {
                 InstallProgress().padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onAppear { library.refresh() }
+        .onAppear {
+            library.isShowing = true
+            library.refresh()
+        }
+        .onDisappear { library.isShowing = false }
         // Scripts may have been added in the Finder meanwhile.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             library.refresh()

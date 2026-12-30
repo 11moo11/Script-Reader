@@ -20,41 +20,70 @@ enum ImportError: LocalizedError {
 /// text layer, such as photocopied scripts, are read with on-device OCR.
 enum PDFImporter {
 
-    static func lines(from url: URL, progress: @escaping (String) -> Void) throws -> [SourceLine] {
+    /// One lock for each file, so that opening a script that is being read
+    /// ahead waits for that reading instead of starting another.
+    private static let busy = NSLock()
+    private static var locks: [String: NSLock] = [:]
+
+    private static func lock(for url: URL) -> NSLock {
+        busy.withLock {
+            let lock = locks[url.path] ?? NSLock()
+            locks[url.path] = lock
+            return lock
+        }
+    }
+
+    /// Reads a PDF before it is asked for, using less of the Mac.
+    static func readAhead(_ url: URL) {
+        guard let saved = savedReading(of: url), !FileManager.default.fileExists(atPath: saved.path) else { return }
+        _ = try? lines(from: url, workers: 2) { _ in }
+    }
+
+    static func lines(from url: URL, workers: Int = 4, progress: @escaping (String) -> Void) throws -> [SourceLine] {
         if url.pathExtension.lowercased() == "txt" {
             let text = try String(contentsOf: url, encoding: .utf8)
             return text.components(separatedBy: .newlines).map { SourceLine($0) }
         }
         guard let document = PDFDocument(url: url) else { throw ImportError.unreadable }
         if document.isLocked { throw ImportError.locked }
+        let lock = lock(for: url)
+        lock.lock()
+        defer { lock.unlock() }
         let saved = savedReading(of: url)
         if let saved, let data = try? Data(contentsOf: saved),
            let lines = try? JSONDecoder().decode([SourceLine].self, from: data) { return lines }
 
+        // Pages without text have to be read before anything can be compared.
+        let isBlank = (0..<document.pageCount).map { index in
+            (document.page(at: index)?.string ?? "").filter(\.isLetter).count < 40
+        }
+        let read = ocr(isBlank.indices.filter { isBlank[$0] }, of: url, workers: workers) {
+            progress("Reading scanned pages: \($0) of \($1)…")
+        }
         var result: [SourceLine] = []
         var stored: [Int: Range<Int>] = [:]  // page -> its lines, where the PDF had text
         for index in 0..<document.pageCount {
             guard let page = document.page(at: index) else { continue }
-            let text = page.string ?? ""
-            if text.filter(\.isLetter).count >= 40 {
+            if isBlank[index] {
+                result += read[index] ?? []
+            } else {
                 let start = result.count
                 result += textLines(page, index: index)
                 stored[index] = start..<result.count
-            } else {
-                progress("Reading scanned page \(index + 1) of \(document.pageCount)…")
-                result += ocrLines(page, index: index)
             }
         }
 
         // Text stored in a scanned PDF was read by a machine once already.
         // Read doubtful pages again, and correct the words that make no sense.
         let repair = ScanRepair(document: result, isWord: Dictionary().contains)
-        for (index, range) in stored.sorted(by: { $0.key < $1.key }) where repair.isDoubtful(Array(result[range])) {
-            guard let page = document.page(at: index), isScan(page) else { continue }
-            progress("Checking scanned page \(index + 1) of \(document.pageCount)…")
-            let reading = autoreleasepool { ocrLines(page, index: index).map(\.text) }
+        let doubtful = stored.keys.sorted().filter { index in
+            repair.isDoubtful(Array(result[stored[index]!])) && document.page(at: index).map(isScan) == true
+        }
+        let second = ocr(doubtful, of: url, workers: workers) { progress("Checking scanned pages: \($0) of \($1)…") }
+        for index in doubtful {
             // Lines are corrected in place, so the ranges stay valid.
-            result.replaceSubrange(range, with: repair.repair(Array(result[range]), with: reading))
+            let range = stored[index]!
+            result.replaceSubrange(range, with: repair.repair(Array(result[range]), with: (second[index] ?? []).map(\.text)))
         }
         if let saved, let data = try? JSONEncoder().encode(result) {
             try? FileManager.default.createDirectory(at: saved.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -63,18 +92,44 @@ enum PDFImporter {
         return result
     }
 
+    /// Raise this whenever a change here or in ScanRepair would read a PDF
+    /// differently, so that saved readings are made again.
+    private static let readerVersion = 1
+
     /// Where the finished reading of a PDF is kept, as scans take a while.
-    /// Changing the file or updating the app gives a new name.
+    /// Named after the contents, so it survives moving the file and updating
+    /// the app, but not changing the script.
     private static func savedReading(of url: URL) -> URL? {
-        func stamp(_ file: URL?) -> String? {
-            guard let file, let a = try? FileManager.default.attributesOfItem(atPath: file.path),
-                  let date = a[.modificationDate] as? Date, let size = a[.size] as? Int else { return nil }
-            return "\(file.path)|\(date.timeIntervalSince1970)|\(size)"
-        }
-        guard let script = stamp(url), let app = stamp(Bundle.main.executableURL),
+        guard let contents = try? Data(contentsOf: url, options: .mappedIfSafe),
               let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
-        let name = SHA256.hash(data: Data((script + app).utf8)).map { String(format: "%02x", $0) }.joined()
-        return caches.appendingPathComponent("SceneReader/readings/\(name).json")
+        let name = SHA256.hash(data: contents).map { String(format: "%02x", $0) }.joined()
+        return caches.appendingPathComponent("SceneReader/readings/\(name)-\(readerVersion).json")
+    }
+
+    /// Reads several pages at once. `progress` gets how many are done, of how many.
+    private static func ocr(_ pages: [Int], of url: URL, workers: Int,
+                            progress: @escaping (Int, Int) -> Void) -> [Int: [SourceLine]] {
+        guard !pages.isEmpty else { return [:] }
+        progress(0, pages.count)
+        let lock = NSLock()
+        var next = 0, result: [Int: [SourceLine]] = [:]
+        DispatchQueue.concurrentPerform(iterations: min(pages.count, workers)) { _ in
+            // PDFKit documents can't be shared between threads.
+            guard let document = PDFDocument(url: url) else { return }
+            while true {
+                lock.lock()
+                let index = next < pages.count ? pages[next] : nil
+                next += 1
+                lock.unlock()
+                guard let index else { return }
+                let lines = autoreleasepool { document.page(at: index).map { ocrLines($0, index: index) } ?? [] }
+                lock.lock()
+                result[index] = lines
+                progress(result.count, pages.count)
+                lock.unlock()
+            }
+        }
+        return result
     }
 
     /// Spelling lookups, remembered. The spell checker belongs to the main thread.

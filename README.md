@@ -28,7 +28,9 @@ microphone and speech recognition again after each update.
 
 The first time, choose the folder where you keep your scripts, then the voices to
 install. Every PDF in that folder, or in folders inside it, becomes a production
-with its cover and name. Control-click one to rename it.
+with its cover and name. Control-click one to rename it. Scans take a few seconds
+to read the first time; the result is kept, and new scripts are read while the
+productions are on screen.
 
 1. Click a production, or drop in any script (PDF or `.txt`).
 2. In **Full Production**, choose who you're playing, and check everyone's guessed
