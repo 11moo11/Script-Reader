@@ -9,6 +9,9 @@ struct ScriptSettings: Codable {
     var sceneID = 0
     var genders: [String: Gender] = [:]
     var voices: [String: String] = [:]
+    /// Delivery notes I changed, by speaker and line. Optional so that
+    /// settings saved before notes existed still open.
+    var notes: [String: String]?
 }
 
 enum PracticeMode: String, CaseIterable, Identifiable {
@@ -27,8 +30,13 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var settings = ScriptSettings() { didSet { saveSettings() } }
     @Published var rehearsal: Rehearsal?
-    @Published var voices = VoiceCatalog.all()
+    @Published var voices: [Voice] = []
+    /// Lines of the chosen scene recorded so far, for engines that need time.
+    @Published private(set) var recorded: (done: Int, of: Int)?
+    @Published private(set) var isRecording = false
+    private var recordingWatch: Task<Void, Never>?
 
+    @AppStorage("voiceEngine") var engine = VoiceEngine.kokoro { didSet { refreshVoices() } }
     @AppStorage("mode") var mode = PracticeMode.fullScene
     @AppStorage("readDirections") var readDirections = false
     @AppStorage("hideMyLines") var hideMyLines = false
@@ -41,7 +49,7 @@ final class AppModel: ObservableObject {
     let previewSpeaker = Speaker()
 
     init() {
-        NaturalVoices.client?.warmUp()
+        refreshVoices()
         if !lastScript.isEmpty, FileManager.default.fileExists(atPath: lastScript) {
             open(URL(fileURLWithPath: lastScript))
         }
@@ -121,13 +129,104 @@ final class AppModel: ObservableObject {
         for (name, voice) in settings.voices where voices.contains(where: { $0.id == voice }) {
             result[name] = (voice, 1)
         }
-        if NaturalVoices.client != nil { result[""] = (NaturalVoices.prefix + "bm_george", 1) }
+        if NaturalVoices.client != nil, let narrator = NaturalVoices.engine.narrator {
+            result[""] = (NaturalVoices.prefix + narrator, 1)
+        }
         return result
     }
 
     func refreshVoices() {
-        NaturalVoices.refresh()
+        previewSpeaker.stop()
+        stopRecording()
+        NaturalVoices.use(engine)
         voices = VoiceCatalog.all()
+        countRecorded()
+    }
+
+    // MARK: - Delivery notes and recording ahead
+
+    var takesDirection: Bool { NaturalVoices.client != nil && NaturalVoices.engine.takesDirection }
+
+    private var chosenScene: ScriptScene? {
+        guard let script, script.scenes.indices.contains(settings.sceneID) else { return nil }
+        return script.scenes[settings.sceneID]
+    }
+
+    private func noteKey(_ element: ScriptElement) -> String { "\(element.speaker ?? "")|\(element.spoken)" }
+
+    /// The script's directions, with my changes on top.
+    func notes(for scene: ScriptScene) -> [Int: String] {
+        guard takesDirection else { return [:] }
+        var notes = Delivery.notes(for: scene)
+        if let mine = settings.notes {
+            for element in scene.elements { if let note = mine[noteKey(element)] { notes[element.id] = note } }
+        }
+        return notes
+    }
+
+    /// Changes a note, or goes back to the script's own with nil.
+    func setNote(_ note: String?, for element: ScriptElement) {
+        settings.notes = (settings.notes ?? [:]).merging([noteKey(element): note ?? ""]) { $1 }
+        if note == nil { settings.notes?[noteKey(element)] = nil }
+    }
+
+    func hasOwnNote(_ element: ScriptElement) -> Bool { settings.notes?[noteKey(element)] != nil }
+
+    func preview(_ element: ScriptElement, in scene: ScriptScene) {
+        let assigned = voiceAssignments()[element.speaker ?? ""]
+        previewSpeaker.speak(element.spoken, voice: assigned?.voice, pitch: assigned?.pitch ?? 1,
+                             rate: rate, note: notes(for: scene)[element.id])
+    }
+
+    /// Everything my partners say in the chosen scene.
+    private func sceneRequests() -> [[SpeechRequest]] {
+        guard takesDirection, let scene = chosenScene, let me = settings.myCharacter else { return [] }
+        let assigned = voiceAssignments(), notes = notes(for: scene)
+        return scene.elements.compactMap { element in
+            guard element.kind == .dialogue ? element.speaker != me : readDirections && mode == .fullScene,
+                  let voice = assigned[element.speaker ?? ""]?.voice, voice.hasPrefix(NaturalVoices.prefix)
+            else { return nil }
+            return NaturalVoices.requests(for: element.spoken, voice: voice, rate: rate, note: notes[element.id])
+        }
+    }
+
+    func countRecorded() {
+        let lines = sceneRequests()
+        guard let client = NaturalVoices.client, !lines.isEmpty else {
+            if recorded != nil { recorded = nil }
+            return
+        }
+        let done = lines.filter { client.missing($0) == 0 }.count
+        if recorded?.done != done || recorded?.of != lines.count { recorded = (done, lines.count) }
+    }
+
+    /// Records the scene now, so that nothing has to wait during rehearsal.
+    func recordScene() {
+        NaturalVoices.client?.prefetch(sceneRequests().flatMap { $0 })
+        isRecording = true
+        recordingWatch?.cancel()
+        recordingWatch = Task { [weak self] in
+            var last = -1, still = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                self.countRecorded()
+                guard let now = self.recorded, now.done < now.of else { break }
+                // Give up if a line can't be recorded.
+                still = now.done == last ? still + 1 : 0
+                last = now.done
+                if still > 120 { break }
+            }
+            if !Task.isCancelled { self?.isRecording = false }
+        }
+    }
+
+    func stopRecording() {
+        recordingWatch?.cancel()
+        recordingWatch = nil
+        guard isRecording else { return }
+        isRecording = false
+        NaturalVoices.client?.prefetch([])
     }
 
     func preview(_ name: String) {
@@ -142,8 +241,11 @@ final class AppModel: ObservableObject {
         guard let script, let me = settings.myCharacter,
               script.scenes.indices.contains(settings.sceneID) else { return }
         previewSpeaker.stop()
+        // The rehearsal records whatever is missing itself.
+        stopRecording()
         let session = Rehearsal(
             scene: script.scenes[settings.sceneID], me: me, voices: voiceAssignments(),
+            notes: notes(for: script.scenes[settings.sceneID]),
             options: .init(cuesOnly: mode == .cuesOnly, readDirections: readDirections,
                            hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate))
         rehearsal = session
@@ -153,5 +255,6 @@ final class AppModel: ObservableObject {
     func endRehearsal() {
         rehearsal?.shutDown()
         rehearsal = nil
+        countRecorded()
     }
 }

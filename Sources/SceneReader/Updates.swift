@@ -108,6 +108,8 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            VoiceSettings()
+            Divider()
             Text("Updates").font(.headline)
             Text(updater.version).foregroundStyle(.secondary)
             status

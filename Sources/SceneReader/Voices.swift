@@ -6,8 +6,9 @@ struct Voice: Identifiable, Equatable {
     let name: String
     let language: String
     let gender: Gender
-    /// 4 Kokoro, 3 premium, 2 enhanced, 1 standard.
+    /// 4 natural, 3 premium, 2 enhanced, 1 standard.
     let quality: Int
+    var isChild = false
 
     var isNatural: Bool { id.hasPrefix(NaturalVoices.prefix) }
 
@@ -18,36 +19,55 @@ struct Voice: Identifiable, Equatable {
     }
 }
 
-/// The Kokoro voices, once `setup-voices.sh` has installed them.
+/// The voices of the engine chosen in Settings, if it is installed.
 enum NaturalVoices {
-    static let prefix = "kokoro:"
-    private(set) static var client = find()
+    private(set) static var engine = VoiceEngine.kokoro
+    private(set) static var client: VoiceClient?
+    static var prefix: String { engine.rawValue + ":" }
 
-    private static func find() -> KokoroClient? {
-        let files = FileManager.default
-        let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let caches = files.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        return KokoroClient.installed(
-            in: support.appendingPathComponent("SceneReader/kokoro"),
-            cache: caches.appendingPathComponent("SceneReader/voices"))
+    private static let support = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("SceneReader")
+    private static let cache = FileManager.default
+        .urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("SceneReader/voices")
+
+    private static func find(_ engine: VoiceEngine) -> VoiceClient? {
+        VoiceClient.installed(
+            engine, in: support,
+            helper: Bundle.main.resourceURL?.appendingPathComponent("voices/expressive_server.py"), cache: cache)
     }
 
-    static func refresh() {
-        if client == nil { client = find() }
+    static func isInstalled(_ engine: VoiceEngine) -> Bool { engine == .mac || find(engine) != nil }
+
+    /// Switches engine, freeing the memory the last one used.
+    static func use(_ new: VoiceEngine) {
+        if new != engine {
+            client?.shutDown()
+            client = nil
+            engine = new
+        }
+        if client == nil { client = find(new) }
         client?.warmUp()
     }
 
     /// The pieces a speech is generated in.
-    static func requests(for text: String, voice: String, rate: Double) -> [SpeechRequest] {
+    static func requests(for text: String, voice: String, rate: Double, note: String?) -> [SpeechRequest] {
         let name = String(voice.dropFirst(prefix.count))
-        return SpeechRequest.chunks(text).map { SpeechRequest(text: $0, voice: name, speed: rate) }
+        guard engine.takesDirection else {
+            return SpeechRequest.chunks(text).map { SpeechRequest(text: $0, voice: name, speed: rate) }
+        }
+        // Long pieces keep the feeling going. Speed is changed when playing,
+        // so moving the slider doesn't mean recording everything again.
+        let description = engine.voices.first { $0.id == name }?.description ?? ""
+        return SpeechRequest.chunks(text, limit: 320, shortStart: false).map {
+            SpeechRequest(text: $0, voice: name, speed: 1, note: note ?? "", description: description)
+        }
     }
 
     static var voices: [Voice] {
         guard client != nil else { return [] }
-        return KokoroVoice.all.map {
+        return engine.voices.map {
             Voice(id: prefix + $0.id, name: $0.name, language: $0.isBritish ? "en-GB" : "en-US",
-                  gender: $0.gender, quality: 4)
+                  gender: $0.gender, quality: 4, isChild: $0.isChild)
         }
     }
 }
@@ -112,8 +132,13 @@ enum VoiceCatalog {
         var used: [String: Int] = [:]
         var result: [String: (voice: String, pitch: Float)] = [:]
         for character in characters {
-            var pool = source.filter { $0.gender == character.gender }
-            if pool.isEmpty { pool = source }
+            // "Child II" gets a child's voice, and nobody else does.
+            let isChild = character.name.lowercased().split(separator: " ")
+                .contains { ["child", "boy", "girl", "kid"].contains($0) }
+            let ages = source.filter { $0.isChild == isChild }
+            let age = ages.isEmpty ? source : ages
+            var pool = age.filter { $0.gender == character.gender }
+            if pool.isEmpty { pool = age }
             // `pool` is ordered best first, so ties go to the better voice.
             guard let voice = pool.min(by: { used[$0.id, default: 0] < used[$1.id, default: 0] }) else { continue }
             let pitches: [Float] = [1.0, 0.95, 1.05]
@@ -127,6 +152,8 @@ enum VoiceCatalog {
 /// Speaks one piece of text at a time, with a natural or a system voice.
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     var onProblem: ((String) -> Void)?
+    /// The next line is still being recorded, so there will be a pause.
+    var onWaiting: ((Bool) -> Void)?
 
     private let synthesizer = AVSpeechSynthesizer()
     private var current: AVSpeechUtterance?
@@ -134,6 +161,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     private var remaining: [SpeechRequest] = []
     private var completion: (() -> Void)?
     private var playing: SpeechRequest?
+    private var rate = 1.0
     /// Where the system voice has got to.
     private var spokenTo = 0
     /// Changes on every stop, to ignore audio that arrives too late.
@@ -145,12 +173,13 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     }
 
     /// `rate` is relative to normal speed (1.0). `pitch` only affects system voices.
-    func speak(_ text: String, voice: String?, pitch: Float = 1, rate: Double = 1,
+    func speak(_ text: String, voice: String?, pitch: Float = 1, rate: Double = 1, note: String? = nil,
                completion: (() -> Void)? = nil) {
         stop()
         self.completion = completion
         if let voice, voice.hasPrefix(NaturalVoices.prefix), NaturalVoices.client != nil {
-            remaining = NaturalVoices.requests(for: text, voice: voice, rate: rate)
+            remaining = NaturalVoices.requests(for: text, voice: voice, rate: rate, note: note)
+            self.rate = NaturalVoices.engine.takesDirection ? rate : 1
             playNext()
         } else {
             speakWithSystem(text, voice: voice, pitch: pitch, rate: rate)
@@ -159,6 +188,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
 
     func stop() {
         turn += 1
+        onWaiting?(false)
         current = nil
         completion = nil
         remaining = []
@@ -171,8 +201,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     var remainingTime: TimeInterval? {
         if let player, let playing, player.duration > 0 {
             let pace = player.duration / Double(max(1, playing.text.count))
-            return max(0, player.duration - player.currentTime)
-                + pace * Double(remaining.reduce(0) { $0 + $1.text.count })
+            return (max(0, player.duration - player.currentTime)
+                + pace * Double(remaining.reduce(0) { $0 + $1.text.count })) / rate
         }
         if let current, spokenTo > 0 {
             let speed = Double(current.rate / AVSpeechUtteranceDefaultSpeechRate)
@@ -198,15 +228,19 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         }
         let request = remaining.removeFirst()
         let requested = turn
+        if client.missing([request]) > 0 { onWaiting?(true) }
         client.synthesize(request) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, requested == self.turn else { return }
+                self.onWaiting?(false)
                 do {
                     let player = try AVAudioPlayer(contentsOf: result.get())
                     player.delegate = self
+                    player.enableRate = true
+                    player.rate = Float(self.rate)
                     self.player = player
                     self.playing = request
-                    guard player.play() else { throw KokoroError(message: "The audio wouldn't play.") }
+                    guard player.play() else { throw VoiceError(message: "The audio wouldn't play.") }
                     // Get the next sentence ready while this one plays.
                     if let next = self.remaining.first { client.synthesize(next) { _ in } }
                 } catch {
@@ -214,7 +248,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
                     self.onProblem?(error.localizedDescription)
                     let rest = ([request] + self.remaining).map(\.text).joined(separator: " ")
                     self.remaining = []
-                    self.speakWithSystem(rest, voice: nil, pitch: 1, rate: request.speed)
+                    self.speakWithSystem(rest, voice: nil, pitch: 1, rate: request.speed * self.rate)
                 }
             }
         }

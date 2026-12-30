@@ -64,6 +64,7 @@ struct WelcomeView: View {
 struct SetupView: View {
     @EnvironmentObject var model: AppModel
     let script: Script
+    @State private var showsNotes = false
 
     private var scene: ScriptScene {
         script.scenes[min(model.settings.sceneID, script.scenes.count - 1)]
@@ -79,6 +80,19 @@ struct SetupView: View {
             }
             .frame(minWidth: 560, maxWidth: .infinity)
         }
+        .sheet(isPresented: $showsNotes, onDismiss: { model.countRecorded() }) {
+            DeliveryNotesView(scene: scene)
+        }
+        .onAppear { model.countRecorded() }
+        .onChange(of: model.settings.sceneID) { sceneChanged() }
+        .onChange(of: model.settings.myCharacter) { sceneChanged() }
+        .onChange(of: model.settings.voices) { sceneChanged() }
+        .onChange(of: model.settings.genders) { sceneChanged() }
+    }
+
+    private func sceneChanged() {
+        model.stopRecording()
+        model.countRecorded()
     }
 
     private var sceneList: some View {
@@ -132,14 +146,16 @@ struct SetupView: View {
                     ForEach(script.characters.filter { scene.speakers.contains($0.name) }) { c in
                         characterRow(c)
                     }
-                    Text(NaturalVoices.client != nil
-                         ? "Natural voices (Kokoro) are on."
-                         : "For voices that sound human, run “sh setup-voices.sh” in Terminal from the Scene Reader folder, then press Refresh.")
+                    Text(NaturalVoices.client != nil || model.engine == .mac
+                         ? "Spoken by \(model.engine.name)."
+                         : "\(model.engine.name) isn't installed yet. Until it is, you'll hear the Mac's voices.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
                     HStack {
-                        Button("Refresh Voices") { model.refreshVoices() }
+                        SettingsLink { Text("Change Engine…") }
+                        if model.takesDirection {
+                            Button("Delivery Notes…") { showsNotes = true }
+                        }
                         Button("Choose Voices Automatically") { model.settings.voices = [:] }
                             .disabled(model.settings.voices.isEmpty)
                     }
@@ -239,6 +255,19 @@ struct SetupView: View {
                  : "Headphones are a good idea.")
                 .foregroundStyle(.secondary)
             Spacer()
+            if mine > 0, let recorded = model.recorded {
+                if recorded.done == recorded.of {
+                    Label("Scene recorded", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
+                } else if model.isRecording {
+                    ProgressView(value: Double(recorded.done), total: Double(recorded.of)).frame(width: 90)
+                    Text("\(recorded.done) of \(recorded.of) lines").monospacedDigit().foregroundStyle(.secondary)
+                    Button("Stop") { model.stopRecording() }
+                } else {
+                    Button("Record Scene First") { model.recordScene() }
+                        .controlSize(.large)
+                        .help("Records your partners' lines now, so there are no waits while you rehearse. \(recorded.done) of \(recorded.of) are done.")
+                }
+            }
             Button("Start Rehearsal") { model.startRehearsal() }
                 .keyboardShortcut(.defaultAction)
                 .controlSize(.large)

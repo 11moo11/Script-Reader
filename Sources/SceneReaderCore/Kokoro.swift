@@ -28,17 +28,24 @@ public struct SpeechRequest: Hashable {
     public var text: String
     public var voice: String
     public var speed: Double
+    /// How to say it, for the engines that take direction.
+    public var note: String
+    /// What the voice is like, for the engine that invents it from words.
+    public var description: String
 
-    public init(text: String, voice: String, speed: Double) {
+    public init(text: String, voice: String, speed: Double, note: String = "", description: String = "") {
         self.text = text
         self.voice = voice
         self.speed = speed
+        self.note = note
+        self.description = description
     }
 
     /// The same request always gets the same file name (FNV-1a).
     var fileName: String {
         var hash: UInt64 = 0xcbf29ce484222325
-        for byte in "\(voice)|\(String(format: "%.2f", speed))|\(text)".utf8 {
+        let direction = note.isEmpty && description.isEmpty ? "" : "|\(note)|\(description)"
+        for byte in "\(voice)|\(String(format: "%.2f", speed))|\(text)\(direction)".utf8 {
             hash = (hash ^ UInt64(byte)) &* 0x100000001b3
         }
         return "\(voice)-\(String(hash, radix: 16))-\(text.utf8.count).wav"
@@ -46,7 +53,7 @@ public struct SpeechRequest: Hashable {
 
     /// Splits a long speech at sentence ends, so that playing can begin before
     /// the whole speech has been generated.
-    public static func chunks(_ text: String, limit: Int = 220) -> [String] {
+    public static func chunks(_ text: String, limit: Int = 220, shortStart: Bool = true) -> [String] {
         var sentences: [String] = []
         var current = ""
         for word in text.split(whereSeparator: \.isWhitespace) {
@@ -61,7 +68,7 @@ public struct SpeechRequest: Hashable {
         var chunks: [String] = []
         for sentence in sentences {
             // Keep the first chunk short: the listener is waiting for it.
-            let room = chunks.count == 1 ? limit / 2 : limit
+            let room = chunks.count == 1 && shortStart ? limit / 2 : limit
             if let last = chunks.last, last.count + sentence.count + 1 <= room {
                 chunks[chunks.count - 1] = last + " " + sentence
             } else {
@@ -72,14 +79,14 @@ public struct SpeechRequest: Hashable {
     }
 }
 
-public struct KokoroError: LocalizedError {
+public struct VoiceError: LocalizedError {
     public let message: String
     public init(message: String) { self.message = message }
     public var errorDescription: String? { message }
 }
 
 /// Runs the Python helper that holds the voice model and caches what it makes.
-public final class KokoroClient {
+public final class VoiceClient {
     public typealias Completion = (Result<URL, Error>) -> Void
 
     private struct Job {
@@ -89,7 +96,7 @@ public final class KokoroClient {
 
     private let python: URL
     private let script: URL
-    private let models: URL
+    private let arguments: [String]
     private let cache: URL
 
     // Everything below is confined to `queue`.
@@ -103,25 +110,37 @@ public final class KokoroClient {
     private var nextID = 0
     private var crashes = 0
 
-    public init(python: URL, script: URL, models: URL, cache: URL) {
+    public init(python: URL, script: URL, arguments: [String], cache: URL) {
         self.python = python
         self.script = script
-        self.models = models
+        self.arguments = arguments
         self.cache = cache
         // Writing to a helper that has died must not kill the app.
         signal(SIGPIPE, SIG_IGN)
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
     }
 
-    /// Where `setup-voices.sh` installs everything, or nil if it hasn't been run.
-    public static func installed(in directory: URL, cache: URL) -> KokoroClient? {
+    /// An engine that `setup-voices.sh` installed under `root`, or nil if it
+    /// hasn't. `helper` is the program that runs the expressive models.
+    public static func installed(_ engine: VoiceEngine, in root: URL, helper: URL?, cache: URL) -> VoiceClient? {
+        if engine == .kokoro { return installed(in: root.appendingPathComponent("kokoro"), cache: cache) }
+        let python = root.appendingPathComponent("expressive/venv/bin/python")
+        let model = root.appendingPathComponent("expressive/models/\(engine.rawValue)")
+        guard engine.takesDirection, let helper,
+              [python, helper, model.appendingPathComponent("complete")]
+                .allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { return nil }
+        return VoiceClient(python: python, script: helper, arguments: [engine.rawValue, model.path], cache: cache)
+    }
+
+    /// Kokoro, or nil if it isn't in `directory`.
+    public static func installed(in directory: URL, cache: URL) -> VoiceClient? {
         let python = directory.appendingPathComponent("venv/bin/python")
         let script = directory.appendingPathComponent("kokoro_server.py")
         let needed = [python, script,
                       directory.appendingPathComponent("kokoro-v1.0.onnx"),
                       directory.appendingPathComponent("voices-v1.0.bin")]
         guard needed.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { return nil }
-        return KokoroClient(python: python, script: script, models: directory, cache: cache)
+        return VoiceClient(python: python, script: script, arguments: [directory.path], cache: cache)
     }
 
     /// Loads the model ahead of the first line.
@@ -140,6 +159,11 @@ public final class KokoroClient {
             self.pending.removeAll { $0.completions.isEmpty }
             for request in requests { self.add(request, completion: nil) }
         }
+    }
+
+    /// How many of these have yet to be generated.
+    public func missing(_ requests: [SpeechRequest]) -> Int {
+        requests.filter { !FileManager.default.fileExists(atPath: file(for: $0).path) }.count
     }
 
     public func shutDown() {
@@ -190,10 +214,12 @@ public final class KokoroClient {
         let job = pending.removeFirst()
         nextID += 1
         active = (nextID, job)
-        let message: [String: Any] = [
+        var message: [String: Any] = [
             "id": nextID, "text": job.request.text, "voice": job.request.voice,
             "speed": job.request.speed, "out": file(for: job.request).path,
+            "note": job.request.note, "describe": job.request.description,
         ]
+        message["emotion"] = Emotion.named(in: job.request.note)?.rawValue
         do {
             var data = try JSONSerialization.data(withJSONObject: message)
             data.append(0x0A)
@@ -206,12 +232,12 @@ public final class KokoroClient {
     private func launchIfNeeded() {
         guard process == nil else { return }
         if crashes >= 2 {
-            fail(KokoroError(message: "The natural voices couldn't start. Run setup-voices.sh again."))
+            fail(VoiceError(message: "The natural voices couldn't start. Install them again in Settings."))
             return
         }
         let new = Process()
         new.executableURL = python
-        new.arguments = [script.path, models.path]
+        new.arguments = [script.path] + arguments
         let toHelper = Pipe(), fromHelper = Pipe()
         new.standardInput = toHelper
         new.standardOutput = fromHelper
@@ -250,7 +276,7 @@ public final class KokoroClient {
                 active = nil
                 let result: Result<URL, Error> = reply["ok"] as? Bool == true
                     ? .success(file(for: current.job.request))
-                    : .failure(KokoroError(message: reply["error"] as? String ?? "Voice generation failed."))
+                    : .failure(VoiceError(message: reply["error"] as? String ?? "Voice generation failed."))
                 current.job.completions.forEach { $0(result) }
             }
         }
@@ -262,7 +288,7 @@ public final class KokoroClient {
         input = nil
         ready = false
         crashes += 1
-        fail(KokoroError(message: "The natural voice helper stopped unexpectedly."))
+        fail(VoiceError(message: "The natural voice helper stopped unexpectedly."))
     }
 
     private func fail(_ error: Error) {

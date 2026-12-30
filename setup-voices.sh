@@ -1,16 +1,30 @@
 #!/bin/sh
-# Installs the Kokoro voice model (free, open source, runs on this Mac).
-# Downloads about 450 MB once. Nothing is installed system-wide: to remove it,
-# delete the folder printed at the end.
+# Installs a free, open-source voice model that runs on this Mac:
+#   sh setup-voices.sh          Kokoro: clear and quick (450 MB)
+#   sh setup-voices.sh qwen     Qwen: acts each line (3.1 GB, Apple silicon)
+#   sh setup-voices.sh ming     Ming: gentler emotion (3 GB, Apple silicon)
+# Scene Reader's Settings can run this for you. Nothing is installed
+# system-wide: to remove a voice, delete the folder printed at the end.
 set -eu
 cd "$(dirname "$0")"
 
-DIR="${KOKORO_DIR:-$HOME/Library/Application Support/SceneReader/kokoro}"
+ENGINE="${1:-kokoro}"
+ROOT="${SCENEREADER_DIR:-$HOME/Library/Application Support/SceneReader}"
+case "$ENGINE" in
+    kokoro) DIR="${KOKORO_DIR:-$ROOT/kokoro}" ;;
+    qwen|ming)
+        DIR="$ROOT/expressive"
+        if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
+            echo "$ENGINE needs a Mac with Apple silicon."; exit 1
+        fi ;;
+    *) echo "Choose kokoro, qwen or ming."; exit 1 ;;
+esac
 MODELS="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 mkdir -p "$DIR"
 
 # uv is a small tool that fetches a private copy of Python.
 UV="$(command -v uv || true)"
+if [ -z "$UV" ] && [ -x "$ROOT/kokoro/bin/uv" ]; then UV="$ROOT/kokoro/bin/uv"; fi
 if [ -z "$UV" ]; then
     UV="$DIR/bin/uv"
     if [ ! -x "$UV" ]; then
@@ -22,6 +36,15 @@ fi
 echo "Setting up Python..."
 export UV_PYTHON_INSTALL_DIR="$DIR/python"
 "$UV" venv --quiet --allow-existing --python 3.12 "$DIR/venv"
+
+if [ "$ENGINE" != kokoro ]; then
+    "$UV" pip install --quiet --python "$DIR/venv/bin/python" "mlx-audio==0.6.13" soundfile
+    "$DIR/venv/bin/python" voices/expressive_server.py "$ENGINE" "$DIR/models/$ENGINE" --download
+    echo
+    echo "Installed in: $DIR/models/$ENGINE"
+    echo "Choose it in Scene Reader's Settings."
+    exit 0
+fi
 
 # Newer versions of onnxruntime no longer support Intel Macs.
 EXTRA=""

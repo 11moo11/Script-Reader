@@ -15,6 +15,7 @@ struct SceneReaderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
     @StateObject private var updater = UpdateModel()
+    @StateObject private var installer = VoiceInstaller()
 
     var body: some Scene {
         WindowGroup("Scene Reader") {
@@ -34,6 +35,7 @@ struct SceneReaderApp: App {
             SettingsView()
                 .environmentObject(model)
                 .environmentObject(updater)
+                .environmentObject(installer)
         }
     }
 }

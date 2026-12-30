@@ -11,6 +11,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN" "$APP/Contents/MacOS/SceneReader"
 cp Info.plist "$APP/Contents/Info.plist"
+# Settings installs voices with these.
+mkdir -p "$APP/Contents/Resources/voices"
+cp setup-voices.sh "$APP/Contents/Resources/"
+cp voices/*.py "$APP/Contents/Resources/voices/"
 # Record which version this is, for the updater.
 COMMIT="${SR_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
 plutil -insert SRCommit -string "$COMMIT" "$APP/Contents/Info.plist"

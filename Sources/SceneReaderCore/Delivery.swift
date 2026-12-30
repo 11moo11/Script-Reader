@@ -1,0 +1,115 @@
+import Foundation
+
+/// How a line should be spoken, as told to a voice that takes direction.
+public enum Emotion: String, CaseIterable {
+    case happy, sad, angry, afraid, disgusted, surprised, neutral
+
+    /// Beginnings of words that point to each feeling.
+    private static let stems: [(Emotion, [String])] = [
+        (.angry, ["ang", "furious", "fury", "rage", "sharp", "arrogan", "bitter", "exasperat", "irritat",
+                  "annoy", "snap", "harsh", "rough", "shout", "yell", "indignant", "hostile", "stern",
+                  "command", "accus", "threat", "cold"]),
+        (.afraid, ["afraid", "fear", "fright", "terrif", "terror", "panic", "nervous", "anxious", "worr",
+                   "uneas", "tense", "alarm", "scared", "trembl", "desperat"]),
+        (.sad, ["sad", "weep", "cry", "crying", "tear", "sob", "griev", "grief", "wear", "tired", "asham",
+                "resign", "vanquish", "wistful", "exhaust", "hurt", "sorrow", "mourn", "despair",
+                "dazed", "lonel", "defeat", "sigh", "regret", "hopeless"]),
+        (.disgusted, ["disgust", "contempt", "scorn", "sneer", "revuls"]),
+        (.surprised, ["surpris", "astonish", "amaz", "unbeliev", "disbelie", "incredul", "shock",
+                      "startl", "puzzl", "stunned", "bewilder"]),
+        (.happy, ["happ", "joy", "laugh", "smil", "cheer", "excit", "delight", "eager", "glad", "elat",
+                  "encourag", "playful", "amus", "proud", "grin", "giggl", "teas"]),
+    ]
+    /// Words that describe a voice without naming one of the feelings above.
+    private static let manner = ["whisper", "soft", "quiet", "loud", "gentl", "tender", "calm", "warm",
+        "kind", "affection", "slow", "quick", "fast", "urgent", "hurried", "intens", "intent", "halting",
+        "hesita", "reluctan", "embarrass", "firm", "determin", "bravado", "breathless", "plead", "beg",
+        "voice", "interrupt", "authorit", "serious", "dry", "wry", "sarcas", "ironic", "flat", "attentive",
+        "understanding", "realiz", "realis", "thoughtful", "matter-of-fact", "composure", "recover",
+        "formal", "murmur", "mutter", "calling", "ease", "optimis", "simpl", "sincer", "impatien"]
+
+    static func words(in text: String) -> [String] {
+        text.lowercased().split { !($0.isLetter || $0 == "-") }.map(String.init)
+    }
+
+    /// The feeling named last wins: "ashamed, but angry" is anger.
+    public static func named(in text: String) -> Emotion? {
+        for word in words(in: text).reversed() {
+            if let match = stems.first(where: { $0.1.contains(where: word.hasPrefix) }) { return match.0 }
+        }
+        return nil
+    }
+
+    static func describesVoice(_ text: String) -> Bool {
+        named(in: text) != nil || words(in: text).contains { word in manner.contains(where: word.hasPrefix) }
+    }
+}
+
+public enum Delivery {
+    /// How many lines a feeling lasts when the script doesn't mention it again.
+    private static let lasting = 6
+    private static let longest = 160
+
+    /// A short acting note for each spoken line that has something to go on,
+    /// by element id: the script's own directions, or how the speaker felt
+    /// moments ago, and what the punctuation suggests.
+    public static func notes(for scene: ScriptScene) -> [Int: String] {
+        var result: [Int: String] = [:]
+        var mood: [String: (note: String, at: Int)] = [:]
+        for (i, element) in scene.elements.enumerated() where element.kind == .dialogue {
+            guard let speaker = element.speaker else { continue }
+            var parts: [String] = []
+            let directions = asides(in: element.text).filter(isDirection)
+            if !directions.isEmpty {
+                let note = directions.joined(separator: ", then ")
+                parts.append(note)
+                if Emotion.named(in: note) != nil { mood[speaker] = (directions.last!, i) }
+            } else if let last = mood[speaker], i - last.at <= lasting {
+                parts.append("still " + last.note)
+            }
+            if let hint = punctuation(element.spoken) { parts.append(hint) }
+            if !parts.isEmpty { result[element.id] = parts.joined(separator: ", ") }
+        }
+        return result
+    }
+
+    /// Whether an aside says how to speak rather than where to walk.
+    private static func isDirection(_ aside: String) -> Bool {
+        // Full sentences ("She walks to the door.", "NORA turns.") describe the stage.
+        let word = aside.split(separator: " ").first.map(String.init) ?? ""
+        if word.count > 2, word == word.prefix(1) + word.dropFirst().uppercased() { return false }
+        if aside.contains(". ") || aside.contains(";") { return false }
+        let first = word.lowercased()
+        let subjects = ["she", "he", "who", "as", "they", "the", "it", "there", "lights", "music", "sound", "sounds"]
+        return aside.count <= longest && !subjects.contains(first) && Emotion.describesVoice(aside)
+    }
+
+    /// The bracketed parts of a speech.
+    static func asides(in text: String) -> [String] {
+        var found: [String] = []
+        var current = "", depth = 0
+        for c in text {
+            if c == "(" || c == "[" {
+                depth += 1
+            } else if c == ")" || c == "]" {
+                if depth == 1 {
+                    var trimmed = current.trimmingCharacters(in: CharacterSet(charactersIn: " .;,"))
+                    if trimmed.lowercased().hasPrefix("then ") { trimmed = String(trimmed.dropFirst(5)) }
+                    if !trimmed.isEmpty { found.append(trimmed.prefix(1).lowercased() + trimmed.dropFirst()) }
+                    current = ""
+                }
+                depth = max(0, depth - 1)
+            } else if depth > 0 {
+                current.append(c)
+            }
+        }
+        return found
+    }
+
+    private static func punctuation(_ spoken: String) -> String? {
+        let ends = spoken.filter { ".!?".contains($0) }
+        let marks = spoken.filter { $0 == "!" }.count
+        if marks >= 2 || (marks == 1 && ends.count == 1) { return "raising the voice" }
+        return nil
+    }
+}

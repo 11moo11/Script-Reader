@@ -27,6 +27,8 @@ final class Rehearsal: ObservableObject {
     @Published private(set) var revealed = false
     /// The partner has nearly finished and I may start my line.
     @Published private(set) var canCutIn = false
+    /// The partner's line is still being recorded.
+    @Published private(set) var isWaiting = false
 
     let scene: ScriptScene
     let me: String
@@ -35,6 +37,8 @@ final class Rehearsal: ObservableObject {
     let playlist: [Int]
 
     private let voices: [String: (voice: String, pitch: Float)]
+    /// How to say each line, by element id.
+    private let notes: [Int: String]
     private let speaker = Speaker()
     private let listener = Listener()
     private var matcher = LineMatcher(line: "")
@@ -49,10 +53,12 @@ final class Rehearsal: ObservableObject {
     /// The microphone last heard the partner, so I'm not wearing headphones.
     private var hearsPartner = false
 
-    init(scene: ScriptScene, me: String, voices: [String: (voice: String, pitch: Float)], options: Options) {
+    init(scene: ScriptScene, me: String, voices: [String: (voice: String, pitch: Float)],
+         notes: [Int: String] = [:], options: Options) {
         self.scene = scene
         self.me = me
         self.voices = voices
+        self.notes = notes
         self.options = options
 
         let elements = scene.elements
@@ -74,6 +80,11 @@ final class Rehearsal: ObservableObject {
 
         speaker.onProblem = { [weak self] message in
             MainActor.assumeIsolated { self?.problem = message }
+        }
+        speaker.onWaiting = { [weak self] waiting in
+            MainActor.assumeIsolated {
+                if self?.isWaiting != waiting { self?.isWaiting = waiting }
+            }
         }
         listener.onTranscript = { [weak self] text in
             MainActor.assumeIsolated { self?.hear(text) }
@@ -121,7 +132,8 @@ final class Rehearsal: ObservableObject {
         client.prefetch(lines.flatMap { element -> [SpeechRequest] in
             guard let voice = voices[element.speaker ?? ""]?.voice,
                   voice.hasPrefix(NaturalVoices.prefix) else { return [] }
-            return NaturalVoices.requests(for: element.spoken, voice: voice, rate: options.rate)
+            return NaturalVoices.requests(for: element.spoken, voice: voice, rate: options.rate,
+                                          note: notes[element.id])
         })
     }
 
@@ -155,7 +167,7 @@ final class Rehearsal: ObservableObject {
             let voice = voices[element.speaker ?? ""]
             let current = turn
             speaker.speak(element.spoken, voice: voice?.voice, pitch: voice?.pitch ?? 1,
-                          rate: options.rate) { [weak self] in
+                          rate: options.rate, note: notes[element.id]) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, current == self.turn else { return }
                     // If I may already be speaking, keep listening without a
@@ -292,7 +304,7 @@ final class Rehearsal: ObservableObject {
         let current = turn
         let voice = voices[me]
         speaker.speak(element.spoken, voice: voice?.voice, pitch: voice?.pitch ?? 1,
-                      rate: options.rate) { [weak self] in
+                      rate: options.rate, note: notes[element.id]) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, current == self.turn else { return }
                 self.listen(to: element)

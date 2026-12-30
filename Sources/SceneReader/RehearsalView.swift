@@ -187,6 +187,11 @@ struct RehearsalView: View {
                 Text("Your line")
             }
         case .finished: pill { Label("End of scene", systemImage: "checkmark") }
+        case .partner where rehearsal.isWaiting:
+            pill {
+                ProgressView().controlSize(.small).colorScheme(.dark)
+                Text("Recording this line…")
+            }
         case .partner, .paused: EmptyView()
         }
     }

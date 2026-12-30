@@ -50,24 +50,29 @@ of yours. **Let me cut in** listens during the last few seconds of a
 partner's line (the slider sets how many): start yours, and they stop talking. It works best with
 headphones. **Hide my lines** blanks your words until you say them.
 
-## Natural voices
+## Voices
 
-The Mac's standard voices sound robotic. [Kokoro](https://github.com/thewh1teagle/kokoro-onnx)
-is a free, open-source model that sounds far more human and runs entirely on
-your Mac. Install it once:
+Choose who speaks your partners' lines in **Scene Reader → Settings** (⌘,), and
+press **Install** if it isn't there yet. All of them are free and run entirely on
+your Mac.
 
-```bash
-sh setup-voices.sh
-```
+| Engine | Sound | Download |
+| --- | --- | --- |
+| Mac voices | Robotic. Premium voices are better: System Settings → Accessibility → Spoken Content (or Read & Speak) → System Voice → Manage Voices | None |
+| [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) | Human, but even in tone | 450 MB |
+| [Qwen](https://github.com/QwenLM/Qwen3-TTS) | Acts each line. Twelve voices from child to seventies | 3.1 GB, Apple silicon |
+| [Ming](https://huggingface.co/inclusionAI/Ming-3.0-tts-0.5B) | Restrained emotion, five voices | 3 GB, Apple silicon |
 
-It downloads about 450 MB into
-`~/Library/Application Support/SceneReader/kokoro`; delete that folder to
-remove it. Then reopen Scene Reader, or press **Refresh Voices**. Characters get
-Kokoro voices automatically. Lines are generated as the rehearsal starts and
-kept in `~/Library/Caches/SceneReader`, so repeats start at once.
+You can also install them with `sh setup-voices.sh`, adding `qwen` or `ming` for
+those. They live in `~/Library/Application Support/SceneReader`; delete a folder
+there to remove one. Recorded lines are kept in `~/Library/Caches/SceneReader`, so
+repeats start at once.
 
-Without Kokoro, download Premium English voices in System Settings →
-Accessibility → Spoken Content (or Read & Speak) → System Voice → Manage Voices.
+Qwen and Ming take direction. Notes such as "(near weeping with hurt anger)" come
+from the script, and a feeling carries on through a character's next few lines.
+**Delivery Notes…** shows the note for every line, where you can change it and hear
+the result. These engines need a moment per line, so press **Record Scene First**
+to have the whole scene ready before you start.
 
 ## If the script comes out wrong
 
@@ -81,4 +86,5 @@ copy its text into a `.txt` file, fix it, and open that instead.
 ## Tests
 
 The script parsing and line matching are tested with `swift test`, which needs
-full Xcode on a Mac.
+full Xcode on a Mac. Set `KOKORO_DIR` and `EXPRESSIVE_DIR` to the installed
+folders to include the real voice models.
