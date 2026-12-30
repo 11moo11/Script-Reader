@@ -33,8 +33,22 @@ public struct ScriptScene: Identifiable, Equatable {
     public let id: Int
     public let title: String
     public var elements: [ScriptElement]
+    /// Index of the PDF page it starts on.
+    public var page: Int?
+
+    public init(id: Int, title: String, elements: [ScriptElement], page: Int? = nil) {
+        self.id = id
+        self.title = title
+        self.elements = elements
+        self.page = page
+    }
 
     public var speakers: Set<String> { Set(elements.compactMap(\.speaker)) }
+    /// Speakers in the order they are first heard.
+    public var speakersInOrder: [String] {
+        var seen = Set<String>()
+        return elements.compactMap(\.speaker).filter { seen.insert($0).inserted }
+    }
     public func lineCount(for name: String) -> Int {
         elements.filter { $0.speaker == name }.count
     }

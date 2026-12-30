@@ -21,6 +21,8 @@ enum PracticeMode: String, CaseIterable, Identifiable {
 final class AppModel: ObservableObject {
     @Published var script: Script?
     @Published var fileName = ""
+    /// Blurred first page of the script, shown behind the rehearsal.
+    @Published var backdrop: CGImage?
     @Published var status: String?
     @Published var errorMessage: String?
     @Published var settings = ScriptSettings() { didSet { saveSettings() } }
@@ -59,7 +61,8 @@ final class AppModel: ObservableObject {
                     Task { @MainActor in self.status = message }
                 }
                 let script = ScriptParser.parse(lines)
-                await self.loaded(script, from: url)
+                let backdrop = PDFImporter.backdrop(from: url)
+                await self.loaded(script, backdrop: backdrop, from: url)
             } catch {
                 await self.failed(error.localizedDescription)
             }
@@ -71,7 +74,7 @@ final class AppModel: ObservableObject {
         errorMessage = message
     }
 
-    private func loaded(_ parsed: Script, from url: URL) {
+    private func loaded(_ parsed: Script, backdrop: CGImage?, from url: URL) {
         status = nil
         guard !parsed.scenes.isEmpty else {
             errorMessage = "No dialogue was found in \(url.lastPathComponent). Scene Reader looks for speaker names such as “NORA:” or “NORA” on its own line."
@@ -83,6 +86,7 @@ final class AppModel: ObservableObject {
             .flatMap { try? JSONDecoder().decode(ScriptSettings.self, from: $0) } ?? ScriptSettings()
         if !parsed.scenes.indices.contains(saved.sceneID) { saved.sceneID = 0 }
         if !parsed.characters.contains(where: { $0.name == saved.myCharacter }) { saved.myCharacter = nil }
+        self.backdrop = backdrop
         script = parsed
         settings = saved
     }
@@ -94,6 +98,7 @@ final class AppModel: ObservableObject {
 
     func close() {
         script = nil
+        backdrop = nil
         fileName = ""
         lastScript = ""
         settings = ScriptSettings()

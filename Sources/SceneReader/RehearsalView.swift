@@ -1,140 +1,348 @@
+import AppKit
 import SceneReaderCore
 import SwiftUI
 
+/// The script as song lyrics: the current line bright, everything else dimmed,
+/// and the controls out of the way until the mouse moves.
 struct RehearsalView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var rehearsal: Rehearsal
+    let backdrop: CGImage?
+
+    @State private var controlsShown = true
+    @State private var overControls = false
+    @State private var hideTask: Task<Void, Never>?
+
+    private var showControls: Bool {
+        controlsShown || overControls || rehearsal.phase == .paused || rehearsal.phase == .finished
+    }
 
     var body: some View {
+        lyrics
+            .mask { edgeFade.ignoresSafeArea() }
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+            .background { Backdrop(image: backdrop).ignoresSafeArea() }
+            .background(DarkTitleBar())
+            .environment(\.colorScheme, .dark)
+            .onContinuousHover { phase in
+                if case .active = phase { revealControls() }
+            }
+            .onAppear { revealControls() }
+            .onDisappear { hideTask?.cancel() }
+    }
+
+    /// Lines dissolve before they reach the title and the buttons.
+    private var edgeFade: some View {
         VStack(spacing: 0) {
-            header.padding(12)
-            Divider()
-            if let problem = rehearsal.problem {
-                Text(problem)
-                    .padding(8)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.orange.opacity(0.2))
-            }
-            scriptList
-            Divider()
-            controls.padding(12)
+            LinearGradient(colors: [.clear, .clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 130)
+            Color.black
+            LinearGradient(colors: [.black, .clear, .clear], startPoint: .top, endPoint: .bottom).frame(height: 210)
         }
     }
 
-    private var header: some View {
-        HStack {
-            Button { model.endRehearsal() } label: { Label("Done", systemImage: "chevron.left") }
-                .keyboardShortcut(.cancelAction)
-            Spacer()
-            Text("\(rehearsal.scene.title) · You are \(rehearsal.me)").font(.headline)
-            Spacer()
-            status.frame(width: 190, alignment: .trailing)
+    private func revealControls() {
+        if !controlsShown { withAnimation(.easeOut(duration: 0.2)) { controlsShown = true } }
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.6)) { controlsShown = false }
         }
     }
 
-    @ViewBuilder private var status: some View {
-        switch rehearsal.phase {
-        case .starting: Text("Getting ready…")
-        case .partner: Label("Listen", systemImage: "speaker.wave.2.fill")
-        case .mine:
-            HStack {
-                Label("Your line", systemImage: "mic.fill").foregroundStyle(.red)
-                ProgressView(value: Double(rehearsal.level)).frame(width: 70)
-            }
-        case .paused: Label("Paused", systemImage: "pause.fill")
-        case .finished: Label("End of scene", systemImage: "checkmark.circle.fill")
-        }
-    }
+    // MARK: - Lyrics
 
-    private var scriptList: some View {
+    private var lyrics: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(rehearsal.playlist, id: \.self) { i in
-                        row(rehearsal.scene.elements[i], index: i)
+                // Not lazy: scrolling to a line needs every height to be exact.
+                VStack(alignment: .leading, spacing: 30) {
+                    ForEach(Array(rehearsal.playlist.enumerated()), id: \.element) { position, i in
+                        LyricLine(element: rehearsal.scene.elements[i],
+                                  mine: rehearsal.scene.elements[i].speaker == rehearsal.me,
+                                  state: state(at: position),
+                                  hidden: isHidden(at: position),
+                                  heard: position == rehearsal.index ? rehearsal.heard.heard : [])
+                            .equatable()
                             .id(i)
                             .contentShape(Rectangle())
                             .onTapGesture { rehearsal.jump(to: i) }
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: 760)
+                .padding(.horizontal, 48)
+                .padding(.top, 60)
+                .padding(.bottom, 320)
+                .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
             }
-            .onChange(of: rehearsal.index) { _, _ in
-                if let i = rehearsal.currentElement {
-                    withAnimation { proxy.scrollTo(i, anchor: .center) }
-                }
+            .scrollIndicators(.never)
+            .onAppear { scroll(proxy, animated: false) }
+            .task(id: rehearsal.index) {
+                scroll(proxy)
+                // Skipping quickly interrupts one scroll with the next, which
+                // can stop short. Settle on the line once the skipping ends.
+                try? await Task.sleep(for: .seconds(0.7))
+                if !Task.isCancelled { scroll(proxy) }
+            }
+            .onChange(of: rehearsal.heard.heard.count) { _, _ in
+                // Follow along inside a speech too long to fit the window.
+                if let i = rehearsal.currentElement, isLong(i) { scroll(proxy) }
             }
         }
+    }
+
+    private func isLong(_ i: Int) -> Bool { rehearsal.scene.elements[i].spoken.count > 450 }
+
+    private func scroll(_ proxy: ScrollViewProxy, animated: Bool = true) {
+        guard let i = rehearsal.currentElement else { return }
+        var anchor = UnitPoint(x: 0, y: 0.4)
+        if isLong(i) {
+            let words = rehearsal.scene.elements[i].spoken.split(whereSeparator: \.isWhitespace).count
+            anchor.y = min(1, Double((rehearsal.heard.heard.max() ?? -1) + 1) / Double(max(1, words)))
+        }
+        withAnimation(animated ? .smooth(duration: 0.55) : nil) { proxy.scrollTo(i, anchor: anchor) }
+    }
+
+    private func state(at position: Int) -> LyricLine.State {
+        if rehearsal.phase == .finished { return .past }
+        if position == rehearsal.index { return .current }
+        // Keep the cue readable while it's my turn to answer it.
+        if position == rehearsal.index - 1, rehearsal.phase == .mine { return .cue }
+        return position < rehearsal.index ? .past : .upcoming
+    }
+
+    private func isHidden(at position: Int) -> Bool {
+        guard rehearsal.options.hideMyLines, rehearsal.phase != .finished,
+              position >= rehearsal.index else { return false }
+        return !(position == rehearsal.index && rehearsal.revealed)
+    }
+
+    // MARK: - Overlays
+
+    private var header: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Button { model.endRehearsal() } label: { Image(systemName: "chevron.down") }
+                    .buttonStyle(RoundButton(size: 32))
+                    .keyboardShortcut(.cancelAction)
+                    .help("Leave the rehearsal (Esc)")
+                    .accessibilityLabel("Leave the rehearsal")
+                Spacer()
+                VStack(spacing: 1) {
+                    Text(rehearsal.scene.title).font(.headline)
+                    Text("You are \(rehearsal.me)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Color.clear.frame(width: 32, height: 32)
+            }
+            .opacity(showControls ? 1 : 0)
+            if let problem = rehearsal.problem {
+                Text(problem)
+                    .font(.callout)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+    }
+
+    private var footer: some View {
+        VStack(spacing: 14) {
+            status.frame(height: 30)
+            HStack(spacing: 18) {
+                control("Restart", "arrow.counterclockwise") { rehearsal.restart() }
+                control("Repeat the cue (R)", "repeat.1", key: "r") { rehearsal.repeatCue() }
+                control("Back (←)", "backward.fill", key: .leftArrow) { rehearsal.back() }
+                control(rehearsal.phase == .paused ? "Resume (P)" : "Pause (P)",
+                        rehearsal.phase == .paused ? "play.fill" : "pause.fill",
+                        key: "p", size: 54) { rehearsal.togglePause() }
+                control("Next line (Space)", "forward.fill", key: .space) { rehearsal.next() }
+                control("Line! Hear your line (L)", "text.bubble.fill", key: "l") { rehearsal.prompt() }
+                    .disabled(rehearsal.phase != .mine)
+                // Balances Restart, so that Pause stays in the middle.
+                Color.clear.frame(width: 38, height: 38)
+            }
+            .opacity(showControls ? 1 : 0)
+            .onHover { overControls = $0 }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 8)
+        .padding(.bottom, 20)
+    }
+
+    @ViewBuilder private var status: some View {
+        switch rehearsal.phase {
+        case .starting: pill { Text("Getting ready…") }
+        case .mine:
+            pill {
+                Image(systemName: "mic.fill")
+                    .scaleEffect(1 + CGFloat(min(1, max(0, rehearsal.level))) * 0.5)
+                    .animation(.easeOut(duration: 0.1), value: rehearsal.level)
+                Text("Your line")
+            }
+        case .finished: pill { Label("End of scene", systemImage: "checkmark") }
+        case .partner, .paused: EmptyView()
+        }
+    }
+
+    private func pill(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 7, content: content)
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.4), in: Capsule())
     }
 
     @ViewBuilder
-    private func row(_ element: ScriptElement, index: Int) -> some View {
-        let current = rehearsal.currentElement == index && rehearsal.phase != .finished
-        let mine = element.speaker == rehearsal.me
-        if element.kind == .direction {
-            Text(element.text)
-                .italic()
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-        } else {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(element.speaker ?? "")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(mine ? Color.accentColor : Color.secondary)
-                if mine {
-                    myLine(element, index: index, current: current)
-                } else {
-                    Text(element.text).font(.title3)
+    private func control(_ name: String, _ symbol: String, key: KeyEquivalent? = nil, size: CGFloat = 38,
+                         action: @escaping () -> Void) -> some View {
+        let button = Button(action: action) { Image(systemName: symbol) }
+            .buttonStyle(RoundButton(size: size, filled: size > 50))
+            .help(name)
+            .accessibilityLabel(name)
+        if let key { button.keyboardShortcut(key, modifiers: []) } else { button }
+    }
+}
+
+private struct LyricLine: View, Equatable {
+    enum State { case past, cue, current, upcoming }
+
+    let element: ScriptElement
+    let mine: Bool
+    let state: State
+    let hidden: Bool
+    let heard: Set<Int>
+
+    static let mineColor = Color(red: 1, green: 0.84, blue: 0.45)
+
+    private var opacity: Double {
+        switch state {
+        case .current: return 1
+        case .cue: return 0.7
+        case .upcoming: return 0.42
+        case .past: return 0.3
+        }
+    }
+
+    /// Long speeches are set smaller so that more of them fits.
+    private var size: CGFloat {
+        switch element.spoken.count {
+        case ..<160: return 34
+        case ..<450: return 28
+        default: return 23
+        }
+    }
+
+    var body: some View {
+        Group {
+            if element.kind == .direction {
+                Text(element.spoken).font(.title3.italic()).foregroundStyle(.white)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(mine ? "\(element.speaker ?? "") · You" : element.speaker ?? "")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(mine ? Self.mineColor : .white.opacity(0.75))
+                    words
+                        .font(.system(size: size, weight: .bold))
+                        .lineSpacing(3)
                 }
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(current ? Color.accentColor.opacity(0.14) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8))
         }
+        .opacity(opacity)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.leading)
+        .animation(.easeInOut(duration: 0.35), value: state)
     }
 
-    /// Words light up as they are heard.
-    private func myLine(_ element: ScriptElement, index: Int, current: Bool) -> some View {
-        let done = (rehearsal.playlist.firstIndex(of: index) ?? 0) < rehearsal.index
-            || rehearsal.phase == .finished
-        let hidden = rehearsal.options.hideMyLines && !done && !(current && rehearsal.revealed)
-        let words = (current ? element.spoken : element.text).split(whereSeparator: \.isWhitespace)
+    /// My words light up as they are heard.
+    private var words: Text {
+        guard mine, hidden || state == .current else {
+            return Text(element.spoken).foregroundColor(.white)
+        }
         var line = Text("")
-        for (i, word) in words.enumerated() {
-            let heard = current && rehearsal.heard.heard.contains(i)
-            let shown = hidden && !heard ? String(repeating: "▁", count: max(2, word.count)) : String(word)
-            var piece = Text(shown)
-            if heard { piece = piece.foregroundColor(.green).bold() }
-            line = line + piece + Text(" ")
+        for (i, word) in element.spoken.split(whereSeparator: \.isWhitespace).enumerated() {
+            let isWord = word.contains { $0.isLetter || $0.isNumber }
+            let lit = heard.contains(i) || (!isWord && heard.contains(i - 1))
+            let shown = hidden && !lit && isWord ? String(repeating: "▁", count: max(2, word.count)) : String(word)
+            line = line + Text(shown + " ").foregroundColor(lit ? Self.mineColor : .white.opacity(hidden ? 0.4 : 0.8))
         }
-        return line.font(.title2)
+        return line
     }
+}
 
-    private var controls: some View {
-        VStack(spacing: 8) {
-            Text(rehearsal.phase == .mine && !rehearsal.transcript.isEmpty
-                 ? "Heard: \(rehearsal.transcript)" : " ")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.head)
-            HStack(spacing: 12) {
-                Button("Restart") { rehearsal.restart() }
-                Button("Back ←") { rehearsal.back() }
-                    .keyboardShortcut(.leftArrow, modifiers: [])
-                Button("Repeat Cue (R)") { rehearsal.repeatCue() }
-                    .keyboardShortcut("r", modifiers: [])
-                Button(rehearsal.phase == .paused ? "Resume (P)" : "Pause (P)") { rehearsal.togglePause() }
-                    .keyboardShortcut("p", modifiers: [])
-                Button("Line! (L)") { rehearsal.prompt() }
-                    .keyboardShortcut("l", modifiers: [])
-                    .disabled(rehearsal.phase != .mine)
-                Button("Next (Space)") { rehearsal.next() }
-                    .keyboardShortcut(.space, modifiers: [])
+/// The blurred first page, darkened enough for white text on any script.
+private struct Backdrop: View {
+    let image: CGImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                GeometryReader { area in
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFill()
+                        .frame(width: area.size.width, height: area.size.height)
+                        .clipped()
+                }
+                LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.35)],
+                               startPoint: .top, endPoint: .bottom)
+            } else {
+                LinearGradient(colors: [Color(red: 0.24, green: 0.16, blue: 0.36),
+                                        Color(red: 0.07, green: 0.07, blue: 0.13)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
             }
         }
+    }
+}
+
+/// Lets the backdrop run under the title bar for as long as it is on screen.
+private struct DarkTitleBar: NSViewRepresentable {
+    final class Probe: NSView {
+        private weak var styled: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            restore()
+            guard let window else { return }
+            styled = window
+            window.styleMask.insert(.fullSizeContentView)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.appearance = NSAppearance(named: .darkAqua)
+        }
+
+        func restore() {
+            guard let styled else { return }
+            styled.titlebarAppearsTransparent = false
+            styled.titleVisibility = .visible
+            styled.appearance = nil
+            self.styled = nil
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
+    static func dismantleNSView(_ view: Probe, coordinator: ()) { view.restore() }
+}
+
+private struct RoundButton: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    var size: CGFloat
+    var filled = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: size * 0.4, weight: .semibold))
+            .foregroundStyle(filled ? .black : .white)
+            .frame(width: size, height: size)
+            .background(filled ? Color.white : Color.white.opacity(0.14), in: Circle())
+            .contentShape(Circle())
+            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.35)
     }
 }

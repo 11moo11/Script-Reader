@@ -30,7 +30,8 @@ microphone and speech recognition again after each update.
 2. Choose who you're playing and pick a scene.
 3. Check the guessed genders and voices, then **Start Rehearsal**.
 
-Your words turn green as they are heard, and the scene continues when you have
+The rehearsal shows the script like song lyrics, over a blurred copy of its first
+page. Your words light up as they are heard, and the scene continues when you have
 finished the line. Wear headphones if you can. With AirPods, pick the Mac's own
 microphone in System Settings → Sound → Input, or partner voices will sound muffled.
 
@@ -43,7 +44,8 @@ microphone in System Settings → Sound → Input, or partner voices will sound 
 | P | Pause |
 | Esc | Leave the rehearsal |
 
-Click any line to jump to it. **My cues only** plays just the line before each
+Click any line to jump to it. Move the mouse to see the buttons; they fade away
+while you work. **My cues only** plays just the line before each
 of yours. **Hide my lines** blanks your words until you say them.
 
 ## Natural voices
@@ -68,7 +70,8 @@ Accessibility → Spoken Content (or Read & Speak) → System Voice → Manage V
 ## If the script comes out wrong
 
 The app recognises speaker names written as `NORA:`, `NORA.`, or `NORA` on a
-line by itself, plus `ACT` and `SCENE` headings. Scanned PDFs are read with
+line by itself, plus `ACT`, `PART` and `SCENE` headings. A play with no headings is
+divided into parts where its stage directions change the lighting or the place. Scanned PDFs are read with
 on-device text recognition, which can make mistakes. If a script parses badly,
 copy its text into a `.txt` file, fix it, and open that instead.
 

@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import PDFKit
 import SceneReaderCore
 import Vision
@@ -38,6 +39,36 @@ enum PDFImporter {
             }
         }
         return result
+    }
+
+    /// The first page, heavily blurred, as a backdrop for the reading view.
+    /// Blurring a small copy once is far cheaper than a live blur effect.
+    static func backdrop(from url: URL) -> CGImage? {
+        guard url.pathExtension.lowercased() == "pdf",
+              let page = PDFDocument(url: url)?.page(at: 0) else { return nil }
+        let thumbnail = page.thumbnail(of: CGSize(width: 400, height: 400), for: .cropBox)
+        var rect = CGRect(origin: .zero, size: thumbnail.size)
+        guard let image = thumbnail.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        let input = CIImage(cgImage: image)
+        let context = CIContext(options: [.workingColorSpace: NSNull()])
+
+        // Bring white pages down and dark covers up to the same muted level,
+        // so that white text always reads well and the page still shows.
+        var pixel = [UInt8](repeating: 0, count: 4)
+        context.render(input.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: input.extent)]),
+                       toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                       format: .RGBA8, colorSpace: nil)
+        let average = (0.3 * Double(pixel[0]) + 0.59 * Double(pixel[1]) + 0.11 * Double(pixel[2])) / 255
+        let gain = min(2.5, 0.3 / max(0.02, average))
+        let result = input
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.6])
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: gain, y: 0, z: 0), "inputGVector": CIVector(x: 0, y: gain, z: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: gain)])
+            .applyingFilter("CIColorClamp", parameters: ["inputMaxComponents": CIVector(x: 0.5, y: 0.5, z: 0.5, w: 1)])
+            .clampedToExtent()
+            .applyingGaussianBlur(sigma: Double(image.width) * 0.05)
+        return context.createCGImage(result, from: input.extent)
     }
 
     private static func textLines(_ page: PDFPage, index: Int) -> [SourceLine] {

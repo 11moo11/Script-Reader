@@ -8,7 +8,7 @@ struct ContentView: View {
     var body: some View {
         Group {
             if let rehearsal = model.rehearsal {
-                RehearsalView(rehearsal: rehearsal)
+                RehearsalView(rehearsal: rehearsal, backdrop: model.backdrop)
             } else if let script = model.script {
                 SetupView(script: script)
             } else {
@@ -90,7 +90,17 @@ struct SetupView: View {
                 ForEach(script.scenes) { scene in
                     let mine = model.settings.myCharacter.map { scene.lineCount(for: $0) } ?? 0
                     VStack(alignment: .leading) {
-                        Text(scene.title)
+                        HStack {
+                            Text(scene.title)
+                            Spacer()
+                            if let page = scene.page, model.backdrop != nil {
+                                Text("PDF p. \(page + 1)").font(.caption).foregroundStyle(.tertiary)
+                            }
+                        }
+                        Text(scene.speakersInOrder.joined(separator: ", "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Text(mine > 0 ? "You have \(mine) line\(mine == 1 ? "" : "s")"
                                       : "\(scene.speakers.count) characters")
                             .font(.caption)
