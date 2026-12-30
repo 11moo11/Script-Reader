@@ -74,6 +74,13 @@ from the script, and a feeling carries on through a character's next few lines.
 the result. These engines need a moment per line, so press **Record Scene First**
 to have the whole scene ready before you start.
 
+### Pronunciations
+
+**Pronunciations…** lists the names found in the script. Next to each, write how it
+sounds, such as `RYE-ah` for Raja or `HAH-noosh` for Hanus, and press play to hear
+it. The voices use it everywhere, including for "Raja's"; the script on screen
+stays as it is. If a voice stumbles over the hyphens, try it as one word (`Hanoosh`).
+
 ## If the script comes out wrong
 
 The app recognises speaker names written as `NORA:`, `NORA.`, or `NORA` on a

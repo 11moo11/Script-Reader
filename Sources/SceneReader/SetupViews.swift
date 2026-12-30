@@ -65,6 +65,7 @@ struct SetupView: View {
     @EnvironmentObject var model: AppModel
     let script: Script
     @State private var showsNotes = false
+    @State private var showsSounds = false
 
     private var scene: ScriptScene {
         script.scenes[min(model.settings.sceneID, script.scenes.count - 1)]
@@ -83,11 +84,15 @@ struct SetupView: View {
         .sheet(isPresented: $showsNotes, onDismiss: { model.countRecorded() }) {
             DeliveryNotesView(scene: scene)
         }
+        .sheet(isPresented: $showsSounds, onDismiss: { model.countRecorded() }) {
+            PronunciationsView(scene: scene)
+        }
         .onAppear { model.countRecorded() }
         .onChange(of: model.settings.sceneID) { sceneChanged() }
         .onChange(of: model.settings.myCharacter) { sceneChanged() }
         .onChange(of: model.settings.voices) { sceneChanged() }
         .onChange(of: model.settings.genders) { sceneChanged() }
+        .onChange(of: model.settings.sounds) { sceneChanged() }
     }
 
     private func sceneChanged() {
@@ -153,10 +158,12 @@ struct SetupView: View {
                         .foregroundStyle(.secondary)
                     HStack {
                         SettingsLink { Text("Change Engine…") }
+                        Button("Pronunciations…") { showsSounds = true }
                         if model.takesDirection {
                             Button("Delivery Notes…") { showsNotes = true }
                         }
-                        Button("Choose Voices Automatically") { model.settings.voices = [:] }
+                        Button("Reset Voices") { model.settings.voices = [:] }
+                            .help("Let Scene Reader choose everyone's voice again")
                             .disabled(model.settings.voices.isEmpty)
                     }
                 }

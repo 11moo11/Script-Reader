@@ -12,6 +12,8 @@ struct ScriptSettings: Codable {
     /// Delivery notes I changed, by speaker and line. Optional so that
     /// settings saved before notes existed still open.
     var notes: [String: String]?
+    /// How names sound, by name. Optional for the same reason.
+    var sounds: [String: String]?
 }
 
 enum PracticeMode: String, CaseIterable, Identifiable {
@@ -23,6 +25,8 @@ enum PracticeMode: String, CaseIterable, Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published var script: Script?
+    /// Names in the script that may need a pronunciation.
+    @Published private(set) var names: [ScriptName] = []
     @Published var fileName = ""
     /// Blurred first page of the script, shown behind the rehearsal.
     @Published var backdrop: CGImage?
@@ -98,6 +102,11 @@ final class AppModel: ObservableObject {
         if !parsed.characters.contains(where: { $0.name == saved.myCharacter }) { saved.myCharacter = nil }
         self.backdrop = backdrop
         script = parsed
+        let checker = NSSpellChecker.shared
+        names = Pronunciation.names(in: parsed) { word in
+            checker.checkSpelling(of: word, startingAt: 0, language: "en", wrap: false,
+                                  inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        }
         settings = saved
     }
 
@@ -108,6 +117,7 @@ final class AppModel: ObservableObject {
 
     func close() {
         script = nil
+        names = []
         backdrop = nil
         fileName = ""
         lastScript = ""
@@ -143,6 +153,25 @@ final class AppModel: ObservableObject {
         countRecorded()
     }
 
+    // MARK: - Pronunciation
+
+    private func say(_ text: String) -> String { Pronunciation.apply(settings.sounds ?? [:], to: text) }
+
+    func setSound(_ sound: String, for name: String) {
+        let sound = sound.trimmingCharacters(in: .whitespaces)
+        var sounds = settings.sounds ?? [:]
+        sounds[name] = sound.isEmpty ? nil : sound
+        if sounds != settings.sounds ?? [:] { settings.sounds = sounds }
+    }
+
+    /// Says a name on its own and in a sentence, in a partner's voice.
+    func previewSound(of name: String) {
+        let speaker = script?.characters.first { $0.name != settings.myCharacter }?.name ?? ""
+        let assigned = voiceAssignments()[speaker]
+        previewSpeaker.speak(say("\(name)! I have been looking for \(name) all day."),
+                             voice: assigned?.voice, pitch: assigned?.pitch ?? 1, rate: rate)
+    }
+
     // MARK: - Delivery notes and recording ahead
 
     var takesDirection: Bool { NaturalVoices.client != nil && NaturalVoices.engine.takesDirection }
@@ -174,7 +203,7 @@ final class AppModel: ObservableObject {
 
     func preview(_ element: ScriptElement, in scene: ScriptScene) {
         let assigned = voiceAssignments()[element.speaker ?? ""]
-        previewSpeaker.speak(element.spoken, voice: assigned?.voice, pitch: assigned?.pitch ?? 1,
+        previewSpeaker.speak(say(element.spoken), voice: assigned?.voice, pitch: assigned?.pitch ?? 1,
                              rate: rate, note: notes(for: scene)[element.id])
     }
 
@@ -186,7 +215,7 @@ final class AppModel: ObservableObject {
             guard element.kind == .dialogue ? element.speaker != me : readDirections && mode == .fullScene,
                   let voice = assigned[element.speaker ?? ""]?.voice, voice.hasPrefix(NaturalVoices.prefix)
             else { return nil }
-            return NaturalVoices.requests(for: element.spoken, voice: voice, rate: rate, note: notes[element.id])
+            return NaturalVoices.requests(for: say(element.spoken), voice: voice, rate: rate, note: notes[element.id])
         }
     }
 
@@ -233,7 +262,7 @@ final class AppModel: ObservableObject {
         guard let script else { return }
         let line = script.scenes.lazy.flatMap(\.elements).first { $0.speaker == name }?.spoken
         let assigned = voiceAssignments()[name]
-        previewSpeaker.speak(String((line ?? "Hello, I'm \(name).").prefix(140)),
+        previewSpeaker.speak(say(String((line ?? "Hello, I'm \(name).").prefix(140))),
                              voice: assigned?.voice, pitch: assigned?.pitch ?? 1, rate: rate)
     }
 
@@ -245,7 +274,7 @@ final class AppModel: ObservableObject {
         stopRecording()
         let session = Rehearsal(
             scene: script.scenes[settings.sceneID], me: me, voices: voiceAssignments(),
-            notes: notes(for: script.scenes[settings.sceneID]),
+            notes: notes(for: script.scenes[settings.sceneID]), sounds: settings.sounds ?? [:],
             options: .init(cuesOnly: mode == .cuesOnly, readDirections: readDirections,
                            hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate))
         rehearsal = session

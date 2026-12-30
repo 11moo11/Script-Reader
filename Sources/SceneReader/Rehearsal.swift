@@ -39,6 +39,8 @@ final class Rehearsal: ObservableObject {
     private let voices: [String: (voice: String, pitch: Float)]
     /// How to say each line, by element id.
     private let notes: [Int: String]
+    /// How names sound, by name.
+    private let sounds: [String: String]
     private let speaker = Speaker()
     private let listener = Listener()
     private var matcher = LineMatcher(line: "")
@@ -54,11 +56,12 @@ final class Rehearsal: ObservableObject {
     private var hearsPartner = false
 
     init(scene: ScriptScene, me: String, voices: [String: (voice: String, pitch: Float)],
-         notes: [Int: String] = [:], options: Options) {
+         notes: [Int: String] = [:], sounds: [String: String] = [:], options: Options) {
         self.scene = scene
         self.me = me
         self.voices = voices
         self.notes = notes
+        self.sounds = sounds
         self.options = options
 
         let elements = scene.elements
@@ -132,7 +135,7 @@ final class Rehearsal: ObservableObject {
         client.prefetch(lines.flatMap { element -> [SpeechRequest] in
             guard let voice = voices[element.speaker ?? ""]?.voice,
                   voice.hasPrefix(NaturalVoices.prefix) else { return [] }
-            return NaturalVoices.requests(for: element.spoken, voice: voice, rate: options.rate,
+            return NaturalVoices.requests(for: Pronunciation.apply(sounds, to: element.spoken), voice: voice, rate: options.rate,
                                           note: notes[element.id])
         })
     }
@@ -166,7 +169,7 @@ final class Rehearsal: ObservableObject {
             // The empty name is the narrator, who reads stage directions.
             let voice = voices[element.speaker ?? ""]
             let current = turn
-            speaker.speak(element.spoken, voice: voice?.voice, pitch: voice?.pitch ?? 1,
+            speaker.speak(Pronunciation.apply(sounds, to: element.spoken), voice: voice?.voice, pitch: voice?.pitch ?? 1,
                           rate: options.rate, note: notes[element.id]) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, current == self.turn else { return }
@@ -303,7 +306,7 @@ final class Rehearsal: ObservableObject {
         phase = .partner
         let current = turn
         let voice = voices[me]
-        speaker.speak(element.spoken, voice: voice?.voice, pitch: voice?.pitch ?? 1,
+        speaker.speak(Pronunciation.apply(sounds, to: element.spoken), voice: voice?.voice, pitch: voice?.pitch ?? 1,
                       rate: options.rate, note: notes[element.id]) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, current == self.turn else { return }
