@@ -27,6 +27,8 @@ struct ScriptSettings: Codable {
     /// What everyone feels, found by reading whole scenes, by line. Empty
     /// where nothing was found.
     var readings: [String: String]?
+    /// Sound effects I switched off, by the line they are in.
+    var mutedSounds: [String]?
     /// Lines I corrected.
     var corrections: [Correction]?
     /// Whether the page about the whole play is showing instead of a scene.
@@ -82,6 +84,7 @@ final class AppModel: ObservableObject {
     /// Show how I sound while I speak.
     @AppStorage("showsTone") var showsTone = false
     @AppStorage("partnersReact") var partnersReact = true
+    @AppStorage("playsSounds") var playsSounds = true
     /// Read a scene as a whole to decide how my partners feel in it.
     @AppStorage("readsScenes") var readsScenes = true
     /// The scene being read just now.
@@ -461,6 +464,26 @@ final class AppModel: ObservableObject {
         return notes
     }
 
+    // MARK: Sound effects
+
+    /// The sounds a scene asks for, of those the app has.
+    func soundCues(in scene: ScriptScene) -> [StageSound.Cue] {
+        StageSound.cues(in: scene).filter { SoundBoard.available.contains($0.sound) }
+    }
+
+    private func muteKey(_ cue: StageSound.Cue, in scene: ScriptScene) -> String? {
+        scene.elements.first { $0.id == cue.element }.map { "\(readingKey($0))|\(cue.sound.rawValue)" }
+    }
+
+    func isMuted(_ cue: StageSound.Cue, in scene: ScriptScene) -> Bool {
+        muteKey(cue, in: scene).map { settings.mutedSounds?.contains($0) == true } ?? false
+    }
+
+    func mute(_ cue: StageSound.Cue, _ mutes: Bool, in scene: ScriptScene) {
+        guard let key = muteKey(cue, in: scene) else { return }
+        settings.mutedSounds = (settings.mutedSounds ?? []).filter { $0 != key } + (mutes ? [key] : [])
+    }
+
     // MARK: Reading the scene
 
     var canReadScenes: Bool { takesDirection && SceneDirector.isAvailable }
@@ -605,6 +628,7 @@ final class AppModel: ObservableObject {
             scene: scene, me: me, voices: voiceAssignments(in: scene),
             notes: notes(for: scene), ownNotes: ownNotes(in: scene), aims: aims(in: scene), sounds: settings.sounds ?? [:],
             tone: tone, showsTone: showsTone, reactions: reactions(in: scene),
+            soundCues: playsSounds ? soundCues(in: scene).filter { !isMuted($0, in: scene) } : [],
             options: .init(cuesOnly: mode == .cuesOnly, readDirections: readDirections,
                            hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate,
                            givesFeedback: toneFeedback))

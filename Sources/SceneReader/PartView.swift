@@ -12,6 +12,7 @@ struct PartView: View {
     let scene: ScriptScene
     @AppStorage("partPage") private var page = PartPage.practice
     @State private var showsNotes = false
+    @State private var showsSounds = false
     @Environment(\.theme) private var theme
     @EnvironmentObject private var finder: LineFinder
     @FocusState private var isSearching: Bool
@@ -56,6 +57,7 @@ struct PartView: View {
             .keyboardShortcut("f")
             .hidden()
         }
+        .sheet(isPresented: $showsSounds) { SoundCuesView(scene: scene) }
         .sheet(isPresented: $showsNotes) {
             DeliveryNotesView(scene: scene)
         }
@@ -71,6 +73,15 @@ struct PartView: View {
                 Toggle("Hide my lines until I say them", isOn: $model.hideMyLines)
                 Toggle("Read stage directions aloud", isOn: $model.readDirections)
                     .disabled(model.mode == .cuesOnly)
+                if !SoundBoard.available.isEmpty {
+                    Toggle("Play sound effects from the stage directions", isOn: $model.playsSounds)
+                    if model.playsSounds {
+                        let count = model.soundCues(in: scene).count
+                        LabeledContent(count == 0 ? "None in this part" : "\(count) in this part") {
+                            if count > 0 { Button("Sound Effects…") { showsSounds = true } }
+                        }
+                    }
+                }
             }
             Section("Timing") {
                 LabeledContent("Partner speed") {

@@ -65,6 +65,8 @@ final class Rehearsal: ObservableObject {
     /// Other ways to say the replies to my lines, by element id and how I sound.
     private let reactions: [Int: [Emotion: String]]
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SceneReader-takes-\(UUID().uuidString)")
+    private let soundCues: [StageSound.Cue]
+    private let soundBoard = SoundBoard()
     private let speaker = Speaker()
     private let listener = Listener()
     private var progress = LineProgress(line: "")
@@ -83,7 +85,8 @@ final class Rehearsal: ObservableObject {
 
     init(scene: ScriptScene, me: String, voices: [String: (voice: String, pitch: Float)],
          notes: [Int: String] = [:], ownNotes: [Int: String] = [:], aims: [Int: String] = [:],
-         sounds: [String: String] = [:], tone: ToneClient? = nil, showsTone: Bool = false, reactions: [Int: [Emotion: String]] = [:], options: Options) {
+         sounds: [String: String] = [:], tone: ToneClient? = nil, showsTone: Bool = false, reactions: [Int: [Emotion: String]] = [:],
+         soundCues: [StageSound.Cue] = [], options: Options) {
         self.scene = scene
         self.me = me
         self.voices = voices
@@ -94,6 +97,7 @@ final class Rehearsal: ObservableObject {
         self.showsTone = showsTone && tone != nil
         self.reactions = tone == nil ? [:] : reactions
         self.sounds = sounds
+        self.soundCues = soundCues
         self.options = options
 
         playlist = Self.playlist(of: scene, for: me, options)
@@ -302,6 +306,7 @@ final class Rehearsal: ObservableObject {
         heard = .empty
         transcript = ""
         revealed = false
+        let pause = playSounds(at: position)
         guard playlist.indices.contains(position) else {
             if let said { judge(said.id, said.take) { _ in } }
             phase = .finished
@@ -311,11 +316,22 @@ final class Rehearsal: ObservableObject {
         let element = scene.elements[playlist[position]]
         guard element.speaker != me else {
             if let said { judge(said.id, said.take) { _ in } }
+            soundBoard.fade(to: .underMe)
             listen(to: element)
             return
         }
         phase = .partner
         let current = turn
+        guard pause == 0 else {
+            // Let the knock be heard before anyone answers it.
+            var feeling: Emotion?
+            if let said { judge(said.id, said.take) { feeling = $0 } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
+                guard let self, current == self.turn else { return }
+                self.speak(element, note: self.note(for: element, after: feeling))
+            }
+            return
+        }
         if let said, reactions[element.id] != nil {
             judge(said.id, said.take) { [weak self] feeling in
                 guard let self, current == self.turn else { return }
@@ -327,7 +343,16 @@ final class Rehearsal: ObservableObject {
         }
     }
 
+    /// Starts what is heard before a line, and says how long to wait for it.
+    private func playSounds(at position: Int) -> Double {
+        guard !soundCues.isEmpty else { return 0 }
+        let schedule = StageSound.schedule(soundCues, in: scene, readsDirections: options.readDirections && !options.cuesOnly)
+        let place = playlist.indices.contains(position) ? playlist[position] : scene.elements.count
+        return soundBoard.play(schedule[place] ?? [])
+    }
+
     private func speak(_ element: ScriptElement, note: String?) {
+        soundBoard.fade(to: .underPartner)
         // The empty name is the narrator, who reads stage directions.
         let voice = voices[element.speaker ?? ""]
         let current = turn
@@ -382,6 +407,9 @@ final class Rehearsal: ObservableObject {
         transcript = ""
         index += 1
         phase = .mine
+        // A sound right before my line, which is starting already.
+        _ = playSounds(at: index)
+        soundBoard.fade(to: .underMe)
         watchTone()
         hear(said)
     }
@@ -436,6 +464,7 @@ final class Rehearsal: ObservableObject {
 
     func back() {
         guard phase != .starting else { return }
+        soundBoard.stop()
         play(max(0, (phase == .finished ? playlist.count : index) - 1))
     }
 
@@ -471,16 +500,19 @@ final class Rehearsal: ObservableObject {
     /// Hear the line before mine again.
     func repeatCue() {
         guard phase == .mine || phase == .paused else { return }
+        soundBoard.stop()
         play(max(0, index - 1))
     }
 
     func jump(to element: Int) {
         guard phase != .starting, let position = playlist.firstIndex(of: element) else { return }
+        soundBoard.stop()
         play(position)
     }
 
     func restart() {
         guard phase != .starting else { return }
+        soundBoard.stop()
         play(0)
     }
 
@@ -489,6 +521,7 @@ final class Rehearsal: ObservableObject {
             play(index)
         } else if phase == .partner || phase == .mine {
             leaveLine()
+            soundBoard.stop()
             phase = .paused
         }
     }
@@ -515,6 +548,7 @@ final class Rehearsal: ObservableObject {
 
     func shutDown() {
         leaveLine()
+        soundBoard.stop()
         phase = .finished
         listener.stopEngine()
         NaturalVoices.client?.prefetch([])

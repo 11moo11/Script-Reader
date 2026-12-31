@@ -104,6 +104,16 @@ angry, sad, afraid and happy as well as calm, where a good enough take turned up
 feelings start from those.
 `tools/make_moods.py` made them.
 
+### Sound effects
+
+Where a stage direction asks for a sound, such as low flying planes, a knock or a train whistle,
+Scene Reader plays it, and your partners wait a moment for it to be heard. It gets quieter while anyone speaks.
+**Sound Effects…** on a part's page lists them, to hear or switch off one by one.
+
+There are 25, chosen from [BigSoundBank](https://bigsoundbank.com) by Joseph Sardin. Its author asks that
+people download them, not programs, so `effects/README.md` lists them for you.
+`tools/add_effects.py` then prepares the files, and the next build includes them.
+
 ### Marking up the script
 
 Switch a part from **Practice** to **Script** to read it as a page. Click a line to
