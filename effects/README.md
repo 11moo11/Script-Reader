@@ -1,37 +1,37 @@
 # Sound effects
 
-These come from [BigSoundBank](https://bigsoundbank.com), where they are marked "Free and
-Royalty Free" ([CC0-like license](https://bigsoundbank.com/licenses.html)). They are trimmed,
-leveled and compressed by `tools/add_effects.py`. Any that are missing are left out of the app.
-
-Its author asks that people, and not programs, download them.
-
-Sounds: Joseph Sardin - BigSoundBank.com - https://bigsoundbank.com
+These are recordings that people shared on [Freesound](https://freesound.org) and gave to the
+public domain ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). No credit is required,
+but here it is, with thanks. They were taken from the
+[FSD50K](https://zenodo.org/records/4060432) collection (Fonseca et al., CC BY 4.0), then
+trimmed, leveled and compressed by `tools/make_effects.py`, which also builds the marching from
+single footsteps and the wind from two recordings.
 
 | In the app | Sound | By |
 |---|---|---|
-| plane | [Airplane, pass #1](https://bigsoundbank.com/s3004.html) | Dj Lio |
-| whistle | [Hiss of steam train #3](https://bigsoundbank.com/s3011.html) | Joseph Sardin |
-| train | [Steam Locomotive, Passage](https://bigsoundbank.com/s3009.html) | Joseph Sardin |
-| departing | [Locomotive à vapeur, starting](https://bigsoundbank.com/s3021.html) | Joseph Sardin |
-| siren | [National Alert Signal, Rémalard (61)](https://bigsoundbank.com/s3257.html) | Joseph Sardin |
-| marching | [Marching in #1](https://bigsoundbank.com/s3023.html) | Joseph Sardin |
-| trucks | [WW2 trucks, passage #1](https://bigsoundbank.com/s2848.html) | Joseph Sardin |
-| open | [Apartment Door, Opening #1](https://bigsoundbank.com/s1702.html) | Joseph Sardin |
-| close | [Apartment Door, Closing #1](https://bigsoundbank.com/s1704.html) | Joseph Sardin |
-| slam | [Door Slamming #1](https://bigsoundbank.com/s0103.html) | Joseph Sardin |
-| knock | [Door](https://bigsoundbank.com/s0015.html) | Joseph Sardin |
-| lock | [Lock](https://bigsoundbank.com/s0191.html) | Joseph Sardin |
-| doorbell | [Doorbell #5](https://bigsoundbank.com/s1605.html) | Joseph Sardin |
-| phone | [Socotel ringtone #1](https://bigsoundbank.com/s0142.html) | Joseph Sardin |
-| glass | [Broken glass](https://bigsoundbank.com/s0771.html) | Joseph Sardin |
-| footsteps | [Man Footsteps on the Wooden Floor](https://bigsoundbank.com/s0165.html) | DavidGreck |
-| bell | [Church Bell](https://bigsoundbank.com/s0135.html) | Joseph Sardin |
-| thunder | [Thunder #4](https://bigsoundbank.com/s3115.html) | Joseph Sardin |
-| rain | [Summer Rain on Terrace](https://bigsoundbank.com/s1019.html) | Joseph Sardin |
-| wind | [Whistling of the Wind #1](https://bigsoundbank.com/s0147.html) | Joseph Sardin |
-| gunshot | [Shot Beretta M12 9mm](https://bigsoundbank.com/s0437.html) | Joseph Sardin |
-| explosion | [Explosion far Away #1](https://bigsoundbank.com/s1023.html) | Joseph Sardin |
-| dog | [Barking dog #3](https://bigsoundbank.com/s2955.html) | Joseph Sardin |
-| applause | [Applause #1](https://bigsoundbank.com/s2363.html) | Dorian CLAIR |
-| clock | [Clock](https://bigsoundbank.com/s0007.html) | Joseph Sardin |
+| applause | [Applause](https://freesound.org/s/198938/) | gieltman |
+| bell | [Churchbell 1](https://freesound.org/s/426217/) | derjuli |
+| clock | [Old clock tick-tock](https://freesound.org/s/323626/) | Duasun |
+| close | [Bedroom Door Shutting.wav](https://freesound.org/s/151983/) | jpkweli |
+| departing | [steam_locomotive_close.aif](https://freesound.org/s/9922/) | Heigh-hoo |
+| dog | [Dog Barking](https://freesound.org/s/253754/) | arightwizard |
+| doorbell | [doorbell2.wav](https://freesound.org/s/69385/) | guitarguy1985 |
+| explosion | [Explosion](https://freesound.org/s/182429/) | qubodup |
+| footsteps | [Footsteps On Wood](https://freesound.org/s/407450/) | JordanWoodland |
+| glass | [breaking glass.wav](https://freesound.org/s/245410/) | Spankous |
+| gunshot | [9mm pistol shot](https://freesound.org/s/427592/) | michorvath |
+| knock | [Door Knock](https://freesound.org/s/413270/) | Timmeh515 |
+| lock | [Unlocking Door.mp3](https://freesound.org/s/235661/) | Coonick |
+| marching | [Footsteps On Wood](https://freesound.org/s/407450/) | JordanWoodland |
+| open | [Door Open and Close 1.wav](https://freesound.org/s/93771/) | rdneubauer |
+| phone | [Old Phone_01.flac](https://freesound.org/s/267199/) | shandonsound |
+| plane | [Hercules C130.WAV](https://freesound.org/s/330816/) | Sandermotions |
+| rain | [January rain on a roof.aif](https://freesound.org/s/333509/) | mmorgaine |
+| siren | [military_alarm.wav](https://freesound.org/s/96973/) | KIZILSUNGUR |
+| slam | [DoorSlamCS.wav](https://freesound.org/s/36828/) | csproductions |
+| thunder | [2 distant thunder claps.wav](https://freesound.org/s/434352/) | mattoad |
+| train | [steam-train-whistle.wav](https://freesound.org/s/188240/) | gadzooks |
+| trucks | [Truck Driving](https://freesound.org/s/134898/) | jberkuta14 |
+| whistle | [Ja Loco 02.mp3](https://freesound.org/s/125840/) | mrtimmydee |
+| wind | [wind32.m4a](https://freesound.org/s/420312/) | tonik-95 |
+| wind | [Wind_Arctic_Storm_Breeze-001.wav](https://freesound.org/s/407013/) | erothebest |

@@ -41,7 +41,7 @@ struct SoundCuesView: View {
             }
             Divider()
             HStack {
-                Text("Sounds: Joseph Sardin, [BigSoundBank.com](https://bigsoundbank.com)").font(.caption).foregroundStyle(.secondary)
+                Text("Public domain sounds from [Freesound](https://freesound.org)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }

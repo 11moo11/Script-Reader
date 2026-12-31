@@ -110,9 +110,8 @@ Where a stage direction asks for a sound, such as low flying planes, a knock or 
 Scene Reader plays it, and your partners wait a moment for it to be heard. It gets quieter while anyone speaks.
 **Sound Effects…** on a part's page lists them, to hear or switch off one by one.
 
-There are 25, chosen from [BigSoundBank](https://bigsoundbank.com) by Joseph Sardin. Its author asks that
-people download them, not programs, so `effects/README.md` lists them for you.
-`tools/add_effects.py` then prepares the files, and the next build includes them.
+The 25 sounds are built in, so there is nothing to download. They are public domain recordings from
+[Freesound](https://freesound.org), credited in `effects/README.md`. `tools/make_effects.py` made them.
 
 ### Marking up the script
 

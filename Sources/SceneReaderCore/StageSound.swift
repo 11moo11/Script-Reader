@@ -15,7 +15,7 @@ public enum StageSound: String, CaseIterable, Identifiable {
         case .train: return "Train passing"
         case .siren: return "Siren"
         case .marching: return "Marching boots"
-        case .trucks: return "Army trucks"
+        case .trucks: return "Trucks"
         case .slam: return "Door slam"
         case .open: return "Door opening"
         case .close: return "Door closing"
