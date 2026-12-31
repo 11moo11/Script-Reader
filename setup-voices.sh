@@ -4,7 +4,7 @@
 #   sh setup-voices.sh qwen     Qwen: acts each line (3.1 GB, Apple silicon)
 #   sh setup-voices.sh ming     Ming: gentler emotion (3 GB, Apple silicon)
 #   sh setup-voices.sh listener Hears the feeling in your lines (324 MB, Apple silicon)
-# Scene Reader's Settings can run this for you. Nothing is installed
+# Full Company's Settings can run this for you. Nothing is installed
 # system-wide: to remove a voice, delete the folder printed at the end.
 set -eu
 cd "$(dirname "$0")"
@@ -48,7 +48,7 @@ if [ "$ENGINE" != kokoro ]; then
     "$DIR/venv/bin/python" voices/expressive_server.py "$ENGINE" "$DIR/models/$ENGINE" --download
     echo
     echo "Installed in: $DIR/models/$ENGINE"
-    echo "Choose it in Scene Reader's Settings."
+    echo "Choose it in Full Company's Settings."
     exit 0
 fi
 
@@ -76,4 +76,4 @@ rm -f "$DIR/test.wav"
 
 echo
 echo "Natural voices are installed in: $DIR"
-echo "Quit and reopen Scene Reader to use them."
+echo "Quit and reopen Full Company to use them."

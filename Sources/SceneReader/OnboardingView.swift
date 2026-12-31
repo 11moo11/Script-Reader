@@ -48,7 +48,7 @@ struct OnboardingView: View {
     private var scripts: some View {
         VStack(spacing: 14) {
             Image(systemName: "theatermasks").font(.system(size: 56)).foregroundStyle(Color.accentColor)
-            Text("Welcome to Scene Reader").font(.largeTitle.bold())
+            Text("Welcome to Full Company").font(.largeTitle.bold())
             Text("Choose the folder where you keep your scripts. Every PDF in it becomes a production.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

@@ -53,7 +53,7 @@ final class VoiceInstaller: ObservableObject {
 
     private func run(_ item: Download) {
         guard let script = Bundle.main.url(forResource: "setup-voices", withExtension: "sh") else {
-            problem = "This copy of Scene Reader has no installer. Build it again with build.sh."
+            problem = "This copy of Full Company has no installer. Build it again with build.sh."
             waiting = []
             return
         }

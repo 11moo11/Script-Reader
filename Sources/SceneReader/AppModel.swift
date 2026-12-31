@@ -232,7 +232,7 @@ final class AppModel: ObservableObject {
     private func loaded(_ parsed: Script, backdrop: CGImage?, palette: CoverPalette?, from url: URL) {
         status = nil
         guard !parsed.scenes.isEmpty else {
-            errorMessage = "No dialogue was found in \(url.lastPathComponent). Scene Reader looks for speaker names such as “NORA:” or “NORA” on its own line."
+            errorMessage = "No dialogue was found in \(url.lastPathComponent). Full Company looks for speaker names such as “NORA:” or “NORA” on its own line."
             return
         }
         fileName = url.lastPathComponent

@@ -192,7 +192,7 @@ final class VoiceCheck: ObservableObject {
     var report: String {
         let system = ProcessInfo.processInfo.operatingSystemVersionString
         let sound = microphone.map { String(format: "speech %.0f dB, background %.0f dB, clipped %.2f%%", $0.speech, $0.background, $0.clipped * 100) }
-        return ["Scene Reader voice check",
+        return ["Full Company voice check",
                 "macOS \(system), \(Listener.hasSteadyTranscriber ? "new" : "old") recognizer",
                 "Microphone: \(Self.microphoneName)\(sound.map { ", " + $0 } ?? "")",
                 "Line: \(line)",

@@ -1,6 +1,9 @@
-# Scene Reader
+# Full Company
 
 A macOS app for running lines in a play. See `README.md` for how it works.
+
+It was called Scene Reader first. Keep `local.scenereader`, the `SceneReader` folders and
+the `SceneReader` targets as they are: users' settings, voices and updates depend on them.
 
 ## Workflow
 
@@ -9,7 +12,7 @@ A macOS app for running lines in a play. See `README.md` for how it works.
 
 ## Building and testing
 
-- `sh build.sh` builds `Scene Reader.app` (macOS 14 or later).
+- `sh build.sh` builds `Full Company.app` (macOS 14 or later).
 - `Sources/SceneReaderCore` also builds on Linux, so test it with `swift test`.
   Set `KOKORO_DIR` to a folder installed by `setup-voices.sh` to include the
   test against the real voice model.

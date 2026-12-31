@@ -19,7 +19,7 @@ struct SceneReaderApp: App {
     @StateObject private var library = Library()
 
     var body: some Scene {
-        WindowGroup("Scene Reader") {
+        WindowGroup("Full Company") {
             ContentView()
                 .environmentObject(model)
                 .environmentObject(library)

@@ -8,6 +8,11 @@ import FoundationNetworking
 public enum Updater {
     public static let repository = "11moo11/Script-Reader"
 
+    static let appName = "Full Company.app"
+    /// What the app was called at first. Its bundle identifier and folders
+    /// still are, so that settings and voices are kept.
+    static let oldAppName = "Scene Reader.app"
+
     public struct Release: Equatable {
         public let commit: String
         /// What changed since the installed version, newest first.
@@ -70,7 +75,7 @@ public enum Updater {
 
     private static func fetch(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.setValue("SceneReader", forHTTPHeaderField: "User-Agent")
+        request.setValue("FullCompany", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
@@ -122,7 +127,7 @@ public enum Updater {
         try run("/usr/bin/tar", ["-xzf", archive.path, "--strip-components=1"])
         try run("/bin/sh", ["build.sh"], environment: ["SR_COMMIT": commit])
 
-        let app = source.appendingPathComponent("Scene Reader.app")
+        let app = source.appendingPathComponent(appName)
         guard files.fileExists(atPath: app.path) else {
             throw UpdateError(message: "The build finished without producing an app.")
         }
@@ -130,9 +135,13 @@ public enum Updater {
     }
 
     /// Swaps `new` into the place of `app`, keeping the old one if that fails.
-    public static func replace(_ app: URL, with new: URL) throws {
+    /// Returns where it is now: an app with the old name gets the new one.
+    @discardableResult
+    public static func replace(_ app: URL, with new: URL) throws -> URL {
         let files = FileManager.default
         let parent = app.deletingLastPathComponent()
+        let renamed = parent.appendingPathComponent(appName)
+        let target = app.lastPathComponent == oldAppName && !files.fileExists(atPath: renamed.path) ? renamed : app
         let staged = parent.appendingPathComponent(".SceneReader-new.app")
         let old = parent.appendingPathComponent(".SceneReader-old.app")
         try? files.removeItem(at: staged)
@@ -141,12 +150,13 @@ public enum Updater {
         try files.copyItem(at: new, to: staged)
         try files.moveItem(at: app, to: old)
         do {
-            try files.moveItem(at: staged, to: app)
+            try files.moveItem(at: staged, to: target)
         } catch {
             try? files.moveItem(at: old, to: app)
             throw error
         }
         try? files.removeItem(at: old)
+        return target
     }
 
     /// The natural-voice helper is installed outside the app; keep it current.

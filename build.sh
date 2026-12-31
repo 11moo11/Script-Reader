@@ -1,13 +1,15 @@
 #!/bin/sh
-# Builds "Scene Reader.app" next to this script.
+# Builds "Full Company.app" next to this script.
 set -e
 cd "$(dirname "$0")"
 
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/SceneReader"
 
-APP="Scene Reader.app"
-rm -rf "$APP"
+APP="Full Company.app"
+# What this script built before the app was renamed.
+OLD="Scene Reader.app"
+rm -rf "$APP" "$OLD"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BIN" "$APP/Contents/MacOS/SceneReader"
 cp Info.plist "$APP/Contents/Info.plist"
@@ -24,6 +26,9 @@ cp -R examples "$APP/Contents/Resources/"
 COMMIT="${SR_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
 plutil -insert SRCommit -string "$COMMIT" "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"
+# Copies from before the rename update themselves with this script, and look
+# for the old name.
+if [ -n "$SR_COMMIT" ]; then cp -R "$APP" "$OLD"; fi
 
 echo
 echo "Built: $(pwd)/$APP"

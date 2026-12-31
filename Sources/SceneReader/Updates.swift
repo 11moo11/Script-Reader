@@ -14,6 +14,8 @@ final class UpdateModel: ObservableObject {
 
     @Published private(set) var state = State.idle
     @Published private(set) var buildLog: URL?
+    /// Where the updated app is.
+    private var updated = Bundle.main.bundleURL
 
     /// The commit this app was built from; `build.sh` records it.
     let installed = Bundle.main.object(forInfoDictionaryKey: "SRCommit") as? String
@@ -51,7 +53,7 @@ final class UpdateModel: ObservableObject {
         let parent = app.deletingLastPathComponent().path
         guard app.pathExtension == "app", !app.path.contains("/AppTranslocation/"),
               FileManager.default.isWritableFile(atPath: parent) else {
-            state = .failed("Scene Reader can't replace itself where it is. Move it to your Applications folder and reopen it.")
+            state = .failed("Full Company can't replace itself where it is. Move it to your Applications folder and reopen it.")
             return
         }
         let files = FileManager.default
@@ -67,10 +69,11 @@ final class UpdateModel: ObservableObject {
                 let archive = try await Updater.download(release, to: work)
                 state = .working("Building the new version. This takes a minute or two…")
                 buildLog = log
-                try await Task.detached(priority: .userInitiated) {
+                updated = try await Task.detached(priority: .userInitiated) {
                     let new = try Updater.build(archive: archive, commit: release.commit, in: work, log: log)
-                    try Updater.replace(app, with: new)
+                    let place = try Updater.replace(app, with: new)
                     try Updater.refreshVoiceHelper(from: work.appendingPathComponent("source"), installed: voices)
+                    return place
                 }.value
                 state = .readyToRestart
             } catch {
@@ -92,12 +95,12 @@ final class UpdateModel: ObservableObject {
         let reopen = Process()
         reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
         reopen.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; open \"$1\"",
-                            String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundleURL.path]
+                            String(ProcessInfo.processInfo.processIdentifier), updated.path]
         do {
             try reopen.run()
             NSApp.terminate(nil)
         } catch {
-            state = .failed("The update is installed. Quit and reopen Scene Reader to use it.")
+            state = .failed("The update is installed. Quit and reopen Full Company to use it.")
         }
     }
 }
@@ -159,7 +162,7 @@ struct SettingsView: View {
         case .readyToRestart:
             Text("The update is installed. macOS will ask for the microphone and speech recognition again.")
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Restart Scene Reader") { updater.restart() }
+            Button("Restart Full Company") { updater.restart() }
                 .disabled(model.rehearsal != nil)
         case .failed(let message):
             Text(message)

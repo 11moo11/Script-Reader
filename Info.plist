@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>Scene Reader</string>
+    <string>Full Company</string>
     <key>CFBundleExecutable</key>
     <string>SceneReader</string>
     <key>CFBundleIdentifier</key>
@@ -19,8 +19,8 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Scene Reader listens while you say your lines so it knows when to continue.</string>
+    <string>Full Company listens while you say your lines so it knows when to continue.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Scene Reader compares what you say with your lines in the script.</string>
+    <string>Full Company compares what you say with your lines in the script.</string>
 </dict>
 </plist>

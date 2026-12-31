@@ -1,8 +1,11 @@
-# Scene Reader
+# Full Company
 
-A small macOS app for running lines when you don't have a scene partner. It
-reads a play script, speaks everyone else's lines, and listens while you say
-yours.
+A macOS app that gives you the whole cast. Open a play script and it speaks everyone
+else's lines, with feeling, while it listens to you say yours. Or direct: sit back and
+watch the entire play.
+
+It was called Scene Reader at first. The code, and the folders and settings on your Mac,
+still use that name, so nothing you had is lost.
 
 ## Build and run
 
@@ -10,7 +13,7 @@ Requires macOS 14 or later and Apple's command line tools
 (`xcode-select --install`).
 
 ```bash
-./build.sh && open "Scene Reader.app"
+./build.sh && open "Full Company.app"
 ```
 
 The first time you rehearse, allow the microphone, and speech recognition if asked.
@@ -20,7 +23,7 @@ Keyboard. You can drag the built app into your Applications folder.
 
 ## Updating
 
-Open **Scene Reader → Settings** (⌘,) and press **Check for Updates**. The app
+Open **Full Company → Settings** (⌘,) and press **Check for Updates**. The app
 downloads the latest source from this repository, builds it on your Mac and
 replaces itself, so it needs the command line tools above. macOS asks for the
 microphone and speech recognition again after each update.
@@ -76,7 +79,7 @@ headphones. **Hide my lines** blanks your words until you say them.
 
 ## Voices
 
-Choose who speaks your partners' lines in **Scene Reader → Settings** (⌘,). You can
+Choose who speaks your partners' lines in **Full Company → Settings** (⌘,). You can
 install and remove voices there too. All of them are free and run entirely on your
 Mac.
 
@@ -112,7 +115,7 @@ feelings start from those.
 ### Sound effects
 
 Where a stage direction asks for a sound, such as low flying planes, a knock or a train whistle,
-Scene Reader plays it, and your partners wait a moment for it to be heard. It gets quieter while anyone speaks.
+Full Company plays it, and your partners wait a moment for it to be heard. It gets quieter while anyone speaks.
 **Sound Effects…** on a part's page lists them, to hear or switch off one by one.
 
 The 25 sounds are built in, so there is nothing to download. They are public domain recordings from

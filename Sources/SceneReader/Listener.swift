@@ -47,11 +47,11 @@ final class Listener {
                 SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
             }
             guard speech == .authorized else {
-                return "Speech recognition is off. Allow Scene Reader in System Settings → Privacy & Security → Speech Recognition."
+                return "Speech recognition is off. Allow Full Company in System Settings → Privacy & Security → Speech Recognition."
             }
         }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
-            return "Microphone access is off. Allow Scene Reader in System Settings → Privacy & Security → Microphone."
+            return "Microphone access is off. Allow Full Company in System Settings → Privacy & Security → Microphone."
         }
         return nil
     }

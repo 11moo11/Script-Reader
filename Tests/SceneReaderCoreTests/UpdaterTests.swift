@@ -36,10 +36,10 @@ final class UpdaterTests: XCTestCase {
 
     func testBuildsAndReplacesTheApp() throws {
         let archive = try archive(buildScript: """
-        mkdir -p "Scene Reader.app" && printf %s "$SR_COMMIT" > "Scene Reader.app/version"
+        mkdir -p "Full Company.app" && printf %s "$SR_COMMIT" > "Full Company.app/version"
         """)
-        try write("old", to: "Applications/Scene Reader.app/version")
-        let installed = root.appendingPathComponent("Applications/Scene Reader.app")
+        try write("old", to: "Applications/Full Company.app/version")
+        let installed = root.appendingPathComponent("Applications/Full Company.app")
 
         let new = try Updater.build(archive: archive, commit: "abc123", in: root.appendingPathComponent("work"),
                                     log: root.appendingPathComponent("build.log"))
@@ -47,7 +47,7 @@ final class UpdaterTests: XCTestCase {
 
         XCTAssertEqual(read(installed.appendingPathComponent("version")), "abc123")
         let left = try files.contentsOfDirectory(atPath: root.appendingPathComponent("Applications").path)
-        XCTAssertEqual(left, ["Scene Reader.app"])
+        XCTAssertEqual(left, ["Full Company.app"])
     }
 
     func testFailedBuildIsReportedAndLogged() throws {
@@ -58,9 +58,20 @@ final class UpdaterTests: XCTestCase {
         XCTAssertTrue(read(log)?.contains("compile error here") == true)
     }
 
-    func testFailedReplaceKeepsTheOldApp() throws {
+    func testUpdatingAnAppWithTheOldNameRenamesIt() throws {
         try write("old", to: "Applications/Scene Reader.app/version")
-        let installed = root.appendingPathComponent("Applications/Scene Reader.app")
+        try write("new", to: "built/Full Company.app/version")
+        let apps = root.appendingPathComponent("Applications")
+        let place = try Updater.replace(apps.appendingPathComponent("Scene Reader.app"),
+                                        with: root.appendingPathComponent("built/Full Company.app"))
+        XCTAssertEqual(place.lastPathComponent, "Full Company.app")
+        XCTAssertEqual(read(place.appendingPathComponent("version")), "new")
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: apps.path), ["Full Company.app"])
+    }
+
+    func testFailedReplaceKeepsTheOldApp() throws {
+        try write("old", to: "Applications/Full Company.app/version")
+        let installed = root.appendingPathComponent("Applications/Full Company.app")
         XCTAssertThrowsError(try Updater.replace(installed, with: root.appendingPathComponent("missing.app")))
         XCTAssertEqual(read(installed.appendingPathComponent("version")), "old")
     }
