@@ -20,10 +20,13 @@ struct ProductionView: View {
     private var form: some View {
         Form {
             Section {
-                Picker("I'm playing", selection: $model.settings.myCharacter) {
-                    Text("Choose a character").tag(String?.none)
-                    ForEach(script.characters) { Text($0.name).tag(String?.some($0.name)) }
+                Picker("My role", selection: $model.role) {
+                    if model.role == nil { Text("Choose your role").tag(Role?.none) }
+                    Text("Director").tag(Role?.some(.director))
+                    Divider()
+                    ForEach(script.characters) { Text($0.name).tag(Role?.some(.character($0.name))) }
                 }
+                if model.directs { watching }
                 if let me = model.settings.myCharacter {
                     let parts = script.scenes.filter { $0.lineCount(for: me) > 0 }
                     LabeledContent("My lines", value: count(parts.reduce(0) { $0 + $1.lineCount(for: me) }, "line"))
@@ -48,6 +51,21 @@ struct ProductionView: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .sheet(isPresented: $showsSounds) { PronunciationsView() }
+    }
+
+    /// Where the director sits back.
+    @ViewBuilder private var watching: some View {
+        let place = script.scenes[min(model.settings.sceneID, script.scenes.count - 1)]
+        LabeledContent {
+            if place.id != script.scenes.first?.id, !place.speakers.isEmpty {
+                Button("Watch from \(place.title)") { model.watch(from: place) }
+            }
+            Button("Watch from the Beginning") { model.watchFromBeginning() }.buttonStyle(.borderedProminent)
+        } label: {
+            Text("The play")
+            Text("Every part is played for you. The microphone stays off.")
+        }
+        Toggle("Go on to the next part when one ends", isOn: $model.playsOn)
     }
 
     private var header: some View {

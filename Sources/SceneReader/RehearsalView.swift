@@ -18,6 +18,11 @@ struct RehearsalView: View {
 
     private var hasReview: Bool { rehearsal.options.givesFeedback && !rehearsal.takes.isEmpty }
 
+    /// The part that follows this one while I watch.
+    private var next: ScriptScene? { rehearsal.isWatching ? model.partAfter : nil }
+    /// How long the end of a part is left to sink in, in seconds.
+    private static let interval = 4.0
+
     private var showControls: Bool {
         controlsShown || overControls || rehearsal.phase == .paused || rehearsal.phase == .finished
     }
@@ -35,6 +40,12 @@ struct RehearsalView: View {
             .onAppear { revealControls() }
             .onDisappear { hideTask?.cancel() }
             .onChange(of: rehearsal.phase) { if rehearsal.phase == .finished, hasReview { showsReview = true } }
+            .task(id: rehearsal.phase) {
+                guard rehearsal.phase == .finished, model.playsOn, let next else { return }
+                try? await Task.sleep(for: .seconds(Self.interval))
+                // Going back a line in the meantime cancels this.
+                if !Task.isCancelled, model.rehearsal === rehearsal { model.watch(from: next) }
+            }
             .sheet(isPresented: $showsReview) {
                 ReviewView(rehearsal: rehearsal).environment(\.colorScheme, .dark)
             }
@@ -185,12 +196,12 @@ struct RehearsalView: View {
                 Button { model.endRehearsal() } label: { Label("Back", systemImage: "chevron.left").contentShape(Rectangle()) }
                     .buttonStyle(.borderless)
                     .keyboardShortcut(.cancelAction)
-                    .help("Leave the rehearsal (Esc)")
+                    .help(rehearsal.isWatching ? "Stop watching (Esc)" : "Leave the rehearsal (Esc)")
                     .frame(width: 80, alignment: .leading)
                 Spacer()
                 VStack(spacing: 1) {
                     Text(rehearsal.scene.title).font(.headline)
-                    Text("You are \(rehearsal.me)").font(.caption).foregroundStyle(.secondary)
+                    Text(rehearsal.isWatching ? "You're directing" : "You are \(rehearsal.me)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Color.clear.frame(width: 80, height: 1)
@@ -216,9 +227,11 @@ struct RehearsalView: View {
             HStack(alignment: .top, spacing: 0) {
                 HStack(alignment: .top, spacing: 4) {
                     control("Start Over", "arrow.counterclockwise", "Go back to the first line") { rehearsal.restart() }
-                    control("Repeat Cue", "ear.fill", "Hear the line before yours again (R)", key: "r") { rehearsal.repeatCue() }
-                    control("Hear My Line", "speaker.wave.2.fill", "Line! Hear and see your line (L)", key: "l") { rehearsal.prompt() }
-                        .disabled(rehearsal.phase != .mine)
+                    if !rehearsal.isWatching {
+                        control("Repeat Cue", "ear.fill", "Hear the line before yours again (R)", key: "r") { rehearsal.repeatCue() }
+                        control("Hear My Line", "speaker.wave.2.fill", "Line! Hear and see your line (L)", key: "l") { rehearsal.prompt() }
+                            .disabled(rehearsal.phase != .mine)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(alignment: .top, spacing: 4) {
@@ -237,21 +250,13 @@ struct RehearsalView: View {
                         rehearsal.readDirections(model.readDirections)
                     }
                     .disabled(rehearsal.options.cuesOnly)
-                    control("Hide Lines", "eye.slash.fill", "Hide your lines until you say them (H)",
-                            key: "h", isOn: rehearsal.options.hideMyLines) {
-                        model.hideMyLines = !rehearsal.options.hideMyLines
-                        rehearsal.hideMyLines(model.hideMyLines)
-                    }
-                    control("Tone", "waveform", "Show how you sound while you speak (T)",
-                            key: "t", isOn: rehearsal.showsTone) {
-                        if model.tone == nil { offersListener = true } else { showTone(!rehearsal.showsTone) }
-                    }
-                    .popover(isPresented: $offersListener) { ListenerRow().padding(16).frame(width: 420) }
-                    .onChange(of: model.tone != nil) {
-                        if model.tone != nil, offersListener {
-                            offersListener = false
-                            showTone(true)
+                    if rehearsal.isWatching {
+                        control("Next Part", "forward.fill", next.map { "Go on to \($0.title) (N)" } ?? "This is the last part", key: "n") {
+                            if let next { model.watch(from: next) }
                         }
+                        .disabled(next == nil)
+                    } else {
+                        myControls
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -264,6 +269,26 @@ struct RehearsalView: View {
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
         .padding(.bottom, 14)
+    }
+
+    /// For my own lines, when I have any.
+    @ViewBuilder private var myControls: some View {
+        control("Hide Lines", "eye.slash.fill", "Hide your lines until you say them (H)",
+                key: "h", isOn: rehearsal.options.hideMyLines) {
+            model.hideMyLines = !rehearsal.options.hideMyLines
+            rehearsal.hideMyLines(model.hideMyLines)
+        }
+        control("Tone", "waveform", "Show how you sound while you speak (T)",
+                key: "t", isOn: rehearsal.showsTone) {
+            if model.tone == nil { offersListener = true } else { showTone(!rehearsal.showsTone) }
+        }
+        .popover(isPresented: $offersListener) { ListenerRow().padding(16).frame(width: 420) }
+        .onChange(of: model.tone != nil) {
+            if model.tone != nil, offersListener {
+                offersListener = false
+                showTone(true)
+            }
+        }
     }
 
     private func showTone(_ shows: Bool) {
@@ -286,7 +311,13 @@ struct RehearsalView: View {
                 Button { showsReview = true } label: { pill { Label("How it came across", systemImage: "waveform") } }
                     .buttonStyle(.plain)
             } else {
-                pill { Label("End of scene", systemImage: "checkmark") }
+                pill {
+                    if rehearsal.isWatching, let next {
+                        Label(model.playsOn ? "\(next.title) is next…" : "End of \(rehearsal.scene.title)", systemImage: "checkmark")
+                    } else {
+                        Label(rehearsal.isWatching ? "The end" : "End of scene", systemImage: "checkmark")
+                    }
+                }
             }
         case .partner where rehearsal.isWaiting:
             pill {

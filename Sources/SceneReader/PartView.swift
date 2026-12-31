@@ -18,6 +18,7 @@ struct PartView: View {
     @FocusState private var isSearching: Bool
 
     private var mine: Int { model.settings.myCharacter.map { scene.lineCount(for: $0) } ?? 0 }
+    private var spoken: Int { scene.elements.filter { $0.kind == .dialogue }.count }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,11 +27,13 @@ struct PartView: View {
                     Text(scene.title).font(.title.bold())
                     if let me = model.settings.myCharacter, mine > 0 {
                         Text("\(me), \(count(mine, "line"))").foregroundStyle(.secondary)
+                    } else if model.directs {
+                        Text("Director, \(count(spoken, "line")) to watch").foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
                 if page == .script { FindField(isFocused: $isSearching) }
-                Picker("Show", selection: $page) { ForEach(PartPage.allCases) { Text($0.rawValue).tag($0) } }
+                Picker("Show", selection: $page) { ForEach(PartPage.allCases) { Text($0 == .practice && model.directs ? "Watch" : $0.rawValue).tag($0) } }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .frame(width: 200)
@@ -66,13 +69,17 @@ struct PartView: View {
     private var practice: some View {
         Form {
             Section {
-                Picker("Rehearse", selection: $model.mode) {
-                    ForEach(PracticeMode.allCases) { Text($0.rawValue).tag($0) }
+                if model.directs {
+                    Toggle("Go on to the next part when this one ends", isOn: $model.playsOn)
+                } else {
+                    Picker("Rehearse", selection: $model.mode) {
+                        ForEach(PracticeMode.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Hide my lines until I say them", isOn: $model.hideMyLines)
                 }
-                .pickerStyle(.segmented)
-                Toggle("Hide my lines until I say them", isOn: $model.hideMyLines)
                 Toggle("Read stage directions aloud", isOn: $model.readDirections)
-                    .disabled(model.mode == .cuesOnly)
+                    .disabled(model.mode == .cuesOnly && !model.directs)
                 if !SoundBoard.available.isEmpty {
                     Toggle("Play sound effects from the stage directions", isOn: $model.playsSounds)
                     if model.playsSounds {
@@ -84,14 +91,16 @@ struct PartView: View {
                 }
             }
             Section("Timing") {
-                LabeledContent("Partner speed") {
+                LabeledContent(model.directs ? "Speaking speed" : "Partner speed") {
                     slider($model.rate, in: 0.7...1.3, "Slow", "Fast")
                 }
-                LabeledContent("How exact I must be") {
-                    slider($model.strictness, in: 0.4...0.95, "Loose", "Exact")
+                if !model.directs {
+                    LabeledContent("How exact I must be") {
+                        slider($model.strictness, in: 0.4...0.95, "Loose", "Exact")
+                    }
+                    Toggle("Let me cut in near the end of my partner's line", isOn: $model.cutIn)
                 }
-                Toggle("Let me cut in near the end of my partner's line", isOn: $model.cutIn)
-                if model.cutIn {
+                if model.cutIn, !model.directs {
                     LabeledContent("How early I can cut in") {
                         Text("\(model.cutInWindow.formatted()) s").monospacedDigit().foregroundStyle(.secondary)
                         // Half seconds, without the tick marks that `step` draws.
@@ -101,20 +110,22 @@ struct PartView: View {
                     }
                 }
             }
-            Section("My delivery") {
-                if model.tone == nil {
-                    ListenerRow()
-                } else {
-                    Toggle("Tell me how my lines came across", isOn: $model.toneFeedback)
-                    Toggle(isOn: $model.partnersReact) {
-                        Text("Let partners react to how I say them")
-                        if !model.canReact { Text("Only Qwen can do this. Choose it in Settings.") }
+            if !model.directs {
+                Section("My delivery") {
+                    if model.tone == nil {
+                        ListenerRow()
+                    } else {
+                        Toggle("Tell me how my lines came across", isOn: $model.toneFeedback)
+                        Toggle(isOn: $model.partnersReact) {
+                            Text("Let partners react to how I say them")
+                            if !model.canReact { Text("Only Qwen can do this. Choose it in Settings.") }
+                        }
+                        .disabled(!model.canReact)
                     }
-                    .disabled(!model.canReact)
+                    VoiceCheckRow()
                 }
-                VoiceCheckRow()
             }
-            Section("Partners") {
+            Section(model.directs ? "Cast" : "Partners") {
                 ForEach(scene.speakersInOrder.filter { $0 != model.settings.myCharacter }, id: \.self) {
                     PartnerRow(name: $0, scene: scene)
                 }
@@ -140,17 +151,19 @@ struct PartView: View {
 
     private var startBar: some View {
         HStack {
-            if model.settings.myCharacter == nil {
-                Button("Choose Who You're Playing…") { model.settings.showsWholePlay = true }.controlSize(.large)
+            if model.role == nil {
+                Button("Choose Your Role…") { model.settings.showsWholePlay = true }.controlSize(.large)
+            } else if model.directs {
+                if spoken == 0 { Text("Nobody speaks in this part.").foregroundStyle(.secondary) }
             } else if mine == 0 {
                 Text("Your character has no lines in this part.").foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Start Rehearsal") { model.prepareRehearsal() }
+            Button(model.directs ? "Watch This Part" : "Start Rehearsal") { model.prepareRehearsal() }
                 .keyboardShortcut(model.isCorrecting || isSearching ? nil : .defaultAction)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(mine == 0)
+                .disabled((model.directs ? spoken : mine) == 0)
         }
     }
 }

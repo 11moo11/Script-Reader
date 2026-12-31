@@ -11,7 +11,7 @@ struct ContentView: View {
             if !model.onboarded {
                 OnboardingView()
             } else if let rehearsal = model.rehearsal {
-                RehearsalView(rehearsal: rehearsal, backdrop: model.backdrop)
+                RehearsalView(rehearsal: rehearsal, backdrop: model.backdrop).id(ObjectIdentifier(rehearsal))
             } else if let stage = model.stage {
                 StageView(stage: stage)
             } else if let script = model.script {
@@ -65,7 +65,7 @@ struct SetupView: View {
     private static let wholePlay = -1
 
     /// Starts on the whole play until I've said who I am.
-    private var showsWholePlay: Bool { model.settings.showsWholePlay ?? (model.settings.myCharacter == nil) }
+    private var showsWholePlay: Bool { model.settings.showsWholePlay ?? (model.role == nil) }
 
     private var scene: ScriptScene {
         script.scenes[min(model.settings.sceneID, script.scenes.count - 1)]
@@ -91,7 +91,7 @@ struct SetupView: View {
             if !library.hasScanned { library.refresh() }
         }
         .onChange(of: model.settings.sceneID) { sceneChanged() }
-        .onChange(of: model.settings.myCharacter) { sceneChanged() }
+        .onChange(of: model.role) { sceneChanged() }
         .onChange(of: model.settings.voices) { sceneChanged() }
         .onChange(of: model.settings.sceneVoices) { sceneChanged() }
         .onChange(of: model.settings.genders) { sceneChanged() }

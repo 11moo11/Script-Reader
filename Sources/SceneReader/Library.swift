@@ -301,7 +301,7 @@ struct LibraryView: View {
     private func cell(_ production: Production, height: Double, stageWidth: Double) -> some View {
         Button { model.open(production.url) } label: {
             ProductionCell(title: library.title(production), url: production.url,
-                           role: AppModel.savedCharacter(for: production.url), height: height, labelHeight: Self.labelHeight)
+                           role: AppModel.savedRole(for: production.url), height: height, labelHeight: Self.labelHeight)
         }
         .buttonStyle(.plain)
         // The lights follow the pointer from show to show.
@@ -365,7 +365,7 @@ private struct ProductionCell: View {
                 .animation(.easeOut(duration: 0.15), value: isHovered)
             VStack(spacing: 2) {
                 Text(title).font(.headline).lineLimit(2).multilineTextAlignment(.center)
-                if let role { Text("Playing \(role)").font(.caption).foregroundStyle(.white.opacity(0.7)) }
+                if let role { Text(role).font(.caption).foregroundStyle(.white.opacity(0.7)) }
             }
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.8), radius: 3)

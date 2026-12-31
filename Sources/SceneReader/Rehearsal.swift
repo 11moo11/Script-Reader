@@ -43,7 +43,9 @@ final class Rehearsal: ObservableObject {
     @Published private(set) var takes: [Int: Take] = [:]
 
     let scene: ScriptScene
+    /// Empty when I only watch.
     let me: String
+    var isWatching: Bool { me.isEmpty }
     @Published private(set) var options: Options
     /// What I wrote for myself, by element id.
     let ownNotes: [Int: String]
@@ -64,6 +66,10 @@ final class Rehearsal: ObservableObject {
     private var tone: ToneClient?
     /// Other ways to say the replies to my lines, by element id and how I sound.
     private let reactions: [Int: [Emotion: String]]
+    /// Lines to record after these, of the part that comes next.
+    private var later: [SpeechRequest] = []
+    /// Keeps the screen on while I watch, as I touch nothing.
+    private var awake: NSObjectProtocol?
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SceneReader-takes-\(UUID().uuidString)")
     private let soundCues: [StageSound.Cue]
     private let soundBoard = SoundBoard()
@@ -146,6 +152,12 @@ final class Rehearsal: ObservableObject {
         let first = playlist.firstIndex { $0 >= element } ?? 0
         index = first
         prepareVoices(from: first)
+        if isWatching {
+            // Nobody listens, so the microphone stays off.
+            awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled],
+                                                          reason: "Playing a scene")
+            return play(first)
+        }
         Task {
             if let denied = await Listener.requestPermissions() {
                 problem = denied + " You can still practise by pressing Space after each line."
@@ -177,7 +189,14 @@ final class Rehearsal: ObservableObject {
         client.prefetch(lines.flatMap { requests(for: $0, note: notes[$0.id]) } + ordered.flatMap { element in
             (reactions[element.id] ?? [:]).sorted { $0.key.rawValue < $1.key.rawValue }
                 .flatMap { requests(for: element, note: $0.value) }
-        })
+        } + later)
+    }
+
+    /// Records these once this scene is done.
+    func prepare(later requests: [SpeechRequest]) {
+        guard phase != .finished else { return }
+        later = requests
+        prepareVoices(from: min(index, playlist.count))
     }
 
     private func requests(for element: ScriptElement, note: String?) -> [SpeechRequest] {
@@ -547,6 +566,8 @@ final class Rehearsal: ObservableObject {
     }
 
     func shutDown() {
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = nil
         leaveLine()
         soundBoard.stop()
         phase = .finished

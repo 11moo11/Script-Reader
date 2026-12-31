@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 /// Choices remembered for each script.
 struct ScriptSettings: Codable {
     var myCharacter: String?
+    /// I watch and listen, and play nobody.
+    var directs: Bool?
     var sceneID = 0
     var genders: [String: Gender] = [:]
     var voices: [String: String] = [:]
@@ -39,6 +41,11 @@ struct ScriptSettings: Codable {
         notes = notes.map { Dictionary($0.map { (ScriptMark.loosened($0.key), $0.value) }) { first, _ in first } }
         for i in (marks ?? []).indices { marks?[i].loosenKey() }
     }
+}
+
+/// What I do in a production.
+enum Role: Hashable {
+    case director, character(String)
 }
 
 enum PracticeMode: String, CaseIterable, Identifiable {
@@ -85,6 +92,10 @@ final class AppModel: ObservableObject {
     @AppStorage("showsTone") var showsTone = false
     @AppStorage("partnersReact") var partnersReact = true
     @AppStorage("playsSounds") var playsSounds = true
+    /// As the director, go on to the next part when one ends.
+    @AppStorage("playsOn") var playsOn = true
+    /// Gets the next part ready while I watch this one.
+    private var nextPart: Task<Void, Never>?
     /// Read a scene as a whole to decide how my partners feel in it.
     @AppStorage("readsScenes") var readsScenes = true
     /// The scene being read just now.
@@ -168,10 +179,24 @@ final class AppModel: ObservableObject {
         try await Task.detached { try NaturalVoices.delete(old) }.value
     }
 
-    /// Who I play in a script, if I have opened it before.
-    static func savedCharacter(for url: URL) -> String? {
-        UserDefaults.standard.data(forKey: "settings:" + url.lastPathComponent)
-            .flatMap { try? JSONDecoder().decode(ScriptSettings.self, from: $0) }?.myCharacter
+    /// Nil until I have chosen.
+    var role: Role? {
+        get { directs ? .director : settings.myCharacter.map(Role.character) }
+        set {
+            var changed = settings
+            changed.directs = newValue == .director ? true : nil
+            if case .character(let name) = newValue { changed.myCharacter = name } else { changed.myCharacter = nil }
+            settings = changed
+        }
+    }
+
+    var directs: Bool { settings.directs == true }
+
+    /// What I do in a script, if I have opened it before.
+    static func savedRole(for url: URL) -> String? {
+        let saved = UserDefaults.standard.data(forKey: "settings:" + url.lastPathComponent)
+            .flatMap { try? JSONDecoder().decode(ScriptSettings.self, from: $0) }
+        return saved?.directs == true ? "Directing" : saved?.myCharacter.map { "Playing \($0)" }
     }
 
     func chooseFile() {
@@ -539,8 +564,9 @@ final class AppModel: ObservableObject {
 
     /// What the rehearsal of the chosen scene can't do without. Replies that
     /// depend on how I sound are recorded while it runs.
-    private func sceneRequests() -> [[SpeechRequest]] {
-        guard takesDirection, let scene = chosenScene, let me = settings.myCharacter else { return [] }
+    private func requests(for scene: ScriptScene) -> [[SpeechRequest]] {
+        guard takesDirection, role != nil else { return [] }
+        let me = settings.myCharacter, mode = directs ? .fullScene : mode
         let assigned = voiceAssignments(in: scene), notes = notes(for: scene)
         let lines = scene.elements.filter { $0.kind == .dialogue }
         let cues = Set(zip(lines, lines.dropFirst()).filter { $1.speaker == me }.map { $0.0.id })
@@ -612,28 +638,57 @@ final class AppModel: ObservableObject {
     }
 
     private func recordAndStart() {
-        let lines = sceneRequests()
+        let lines = chosenScene.map(requests) ?? []
         guard let client = NaturalVoices.client, lines.contains(where: { client.missing($0) > 0 }) else { return startRehearsal() }
         setStage(for: lines)
     }
 
     func startRehearsal(from index: Int = 0) {
-        guard let script, let me = settings.myCharacter,
+        guard let script, role != nil,
               script.scenes.indices.contains(settings.sceneID) else { return }
         previewSpeaker.stop()
         // The rehearsal records whatever is missing itself.
         stopRecording()
         let scene = script.scenes[settings.sceneID]
         let session = Rehearsal(
-            scene: scene, me: me, voices: voiceAssignments(in: scene),
+            scene: scene, me: settings.myCharacter ?? "", voices: voiceAssignments(in: scene),
             notes: notes(for: scene), ownNotes: ownNotes(in: scene), aims: aims(in: scene), sounds: settings.sounds ?? [:],
-            tone: tone, showsTone: showsTone, reactions: reactions(in: scene),
+            tone: directs ? nil : tone, showsTone: showsTone, reactions: reactions(in: scene),
             soundCues: playsSounds ? soundCues(in: scene).filter { !isMuted($0, in: scene) } : [],
-            options: .init(cuesOnly: mode == .cuesOnly, readDirections: readDirections,
+            options: .init(cuesOnly: mode == .cuesOnly && !directs, readDirections: readDirections,
                            hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate,
                            givesFeedback: toneFeedback))
         rehearsal = session
         session.start(at: index)
+        prepareNextPart(during: session)
+    }
+
+    // MARK: Watching the play
+
+    private func hasLines(_ scene: ScriptScene) -> Bool { scene.elements.contains { $0.kind == .dialogue } }
+
+    /// The part after the chosen one, leaving out any where nobody speaks.
+    var partAfter: ScriptScene? { script?.scenes.dropFirst(settings.sceneID + 1).first(where: hasLines) }
+
+    private func prepareNextPart(during session: Rehearsal) {
+        nextPart?.cancel()
+        guard directs, playsOn, takesDirection, let scene = partAfter else { return }
+        nextPart = Task { [weak self] in
+            await self?.read(scene)
+            guard !Task.isCancelled, let self, self.rehearsal === session else { return }
+            session.prepare(later: self.requests(for: scene).flatMap { $0 })
+        }
+    }
+
+    /// Plays the show from a part on, or only that part.
+    func watch(from scene: ScriptScene) {
+        endRehearsal()
+        if settings.sceneID != scene.id { settings.sceneID = scene.id }
+        prepareRehearsal()
+    }
+
+    func watchFromBeginning() {
+        if let first = script?.scenes.first(where: hasLines) { watch(from: first) }
     }
 
     /// Lines of mine that are long enough to try the microphone on.
@@ -643,6 +698,8 @@ final class AppModel: ObservableObject {
     }
 
     func endRehearsal() {
+        nextPart?.cancel()
+        nextPart = nil
         rehearsal?.shutDown()
         rehearsal = nil
         if let new = newEngine {

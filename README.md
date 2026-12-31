@@ -35,7 +35,7 @@ to read the first time; the result is kept, and new scripts are read while the
 productions are on screen.
 
 1. Click a production, or drop in any script (PDF or `.txt`). It joins the others.
-2. In **Full Production**, choose who you're playing, and check everyone's guessed
+2. In **Full Production**, choose your role: a character, or **Director** to watch, and check everyone's guessed
    gender and voice.
 3. Pick a part and **Start Rehearsal**.
 
@@ -50,6 +50,11 @@ The rehearsal shows the script like song lyrics, over a blurred copy of its firs
 page. Your words light up as they are heard, and the scene continues when you have
 finished the line. Wear headphones if you can. With AirPods, pick the Mac's own
 microphone in System Settings → Sound → Input, or partner voices will sound muffled.
+
+As the **Director** you play nobody: every line is spoken for you, the microphone stays off, and
+one part follows the next. **Watch from the Beginning** in **Full Production** plays the whole show.
+The voices follow your notes in **Script** and **Delivery Notes…**, which now cover the entire cast.
+Press N for the next part.
 
 | Key | Action |
 | --- | --- |
