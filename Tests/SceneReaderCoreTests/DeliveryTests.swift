@@ -31,6 +31,26 @@ final class DeliveryTests: XCTestCase {
         XCTAssertNil(found.last!)
     }
 
+    func testOnlyStrongFeelingsSetTheMood() {
+        XCTAssertEqual(Emotion.mood(in: "desperate, heartbroken"), .sad)
+        XCTAssertEqual(Emotion.mood(in: "furious, raising the voice"), .angry)
+        XCTAssertEqual(Emotion.mood(in: "frightened by the planes, urgent"), .afraid)
+        XCTAssertNil(Emotion.mood(in: "taken aback by ANN's anger, tense"))
+        XCTAssertNil(Emotion.mood(in: "a little sad"))
+        XCTAssertNil(Emotion.mood(in: "amused, relieved"))
+        XCTAssertNil(Emotion.mood(in: "trying to stay calm, frightened"))
+        XCTAssertNil(Emotion.mood(in: "gentle, responding to ANN's mood (furious)"))
+    }
+
+    func testMoodChangesTheRecording() {
+        func file(_ note: String, _ about: String) -> String {
+            SpeechRequest(text: "No.", voice: "grace", speed: 1, note: note, description: about).fileName
+        }
+        XCTAssertEqual(SpeechRequest(text: "No.", voice: "grace", speed: 1, note: "furious", description: "A woman").mood, .angry)
+        XCTAssertNil(SpeechRequest(text: "No.", voice: "US_Emma", speed: 1, note: "furious").mood)
+        XCTAssertNotEqual(file("furious", "A woman"), file("calm", "A woman"))
+    }
+
     func testEmotions() {
         XCTAssertEqual(Emotion.named(in: "ashamed, but angry"), .angry)
         XCTAssertEqual(Emotion.named(in: "pulling away, frightened"), .afraid)

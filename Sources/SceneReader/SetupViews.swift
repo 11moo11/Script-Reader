@@ -99,6 +99,7 @@ struct SetupView: View {
         .onChange(of: model.settings.marks) { sceneChanged() }
         .onChange(of: model.settings.corrections) { sceneChanged() }
         .onChange(of: model.partnersReact) { sceneChanged() }
+        .onChange(of: model.readsScenes) { sceneChanged() }
     }
 
     private func sceneChanged() { model.stopRecording() }

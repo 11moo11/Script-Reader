@@ -41,10 +41,14 @@ public struct SpeechRequest: Hashable {
         self.description = description
     }
 
+    /// Which of the voice's recordings to start from. Only voices invented
+    /// from words have more than one.
+    var mood: Emotion? { description.isEmpty ? nil : Emotion.mood(in: note) }
+
     /// The same request always gets the same file name (FNV-1a).
     var fileName: String {
         var hash: UInt64 = 0xcbf29ce484222325
-        let direction = note.isEmpty && description.isEmpty ? "" : "|\(note)|\(description)"
+        let direction = note.isEmpty && description.isEmpty ? "" : "|\(note)|\(description)" + (mood.map { "|\($0.rawValue)" } ?? "")
         for byte in "\(voice)|\(String(format: "%.2f", speed))|\(text)\(direction)".utf8 {
             hash = (hash ^ UInt64(byte)) &* 0x100000001b3
         }
@@ -223,6 +227,7 @@ public final class VoiceClient {
             "note": job.request.note, "describe": job.request.description,
         ]
         message["emotion"] = Emotion.named(in: job.request.note)?.rawValue
+        message["mood"] = job.request.mood?.rawValue
         do {
             var data = try JSONSerialization.data(withJSONObject: message)
             data.append(0x0A)

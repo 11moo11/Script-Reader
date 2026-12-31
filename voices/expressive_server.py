@@ -3,13 +3,14 @@
     expressive_server.py qwen|ming FOLDER             serve
     expressive_server.py qwen|ming FOLDER --download  fetch the model
 
-Reads JSON lines on stdin: {"id", "text", "voice", "describe", "note", "emotion", "out"}
+Reads JSON lines on stdin: {"id", "text", "voice", "describe", "note", "emotion", "mood", "out"}
 Writes JSON lines on stdout: {"ready": true}, then {"id", "ok"[, "error"]}
 Exits when stdin closes, so it never outlives the app.
 
 Each character's voice is recorded once, reading a neutral sentence. Every line
 is then spoken in the voice of that recording, so it stays the same person
-whatever the mood.
+whatever the mood. The mood of a recording is copied too, so for strong
+feelings Qwen starts from the same voice in that mood (see tools/make_moods.py).
 """
 import hashlib
 import json
@@ -29,6 +30,7 @@ MODELS = {
              "283b3c342c6fb69a7a87832c97f9799567efe05d", 3.00e9),
 }
 NEUTRAL = "I walked down to the river this morning, and for once there was nobody there but me."
+MOODS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "moods")
 
 
 def download(engine, folder):
@@ -130,6 +132,20 @@ class Qwen(Voices):
             return (self.mx.concatenate([said.astype(embeds.dtype), embeds], axis=1), *rest)
 
         self.model._prepare_icl_generation_inputs = with_direction
+        self.moods = {}
+
+    def in_mood(self, voice, mood):
+        """The voice full of a feeling, and what it says there, or None."""
+        import soundfile
+
+        path = os.path.join(MOODS, f"{voice}_{mood}")
+        if path not in self.moods:
+            found = None
+            if mood and os.path.exists(path + ".ogg") and os.path.exists(path + ".txt"):
+                with open(path + ".txt", encoding="utf-8") as text:
+                    found = self.mx.array(soundfile.read(path + ".ogg", dtype="float32")[0]), text.read().strip()
+            self.moods[path] = found
+        return self.moods[path]
 
     def introduce(self, voice, describe):
         return self.model.generate_voice_design(
@@ -138,12 +154,14 @@ class Qwen(Voices):
     def record(self, request, attempt):
         text, note = request["text"], request.get("note")
         describe = request["describe"]
-        reference = self.reference(request["voice"], describe)
+        # The calm voice is safer if a line won't come out.
+        emotional = self.in_mood(request["voice"], request.get("mood")) if attempt < 3 else None
+        reference, said = emotional or (self.reference(request["voice"], describe), NEUTRAL)
         self.direction = describe + (f" This line is spoken {note}." if note else "")
         # 12.5 steps make a second. Now and then the model doesn't stop.
         limit = 60 + int(len(text) * 2.5)
         audio, rate = self.join(self.model._generate_icl(
-            text=text, ref_audio=reference, ref_text=NEUTRAL, language="English",
+            text=text, ref_audio=reference, ref_text=said, language="English",
             repetition_penalty=1.05, max_tokens=limit))
         return audio, rate, len(audio) / rate < (limit - 1) / 12.5
 

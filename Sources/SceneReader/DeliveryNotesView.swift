@@ -17,6 +17,17 @@ struct DeliveryNotesView: View {
                      : "Taken from the script. Write how you'd direct the actor: “quietly, holding back tears”.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                if model.canReadScenes {
+                    HStack(spacing: 8) {
+                        Toggle("Fill in feelings from the whole scene", isOn: $model.readsScenes)
+                        if model.readingScene != nil {
+                            ProgressView().controlSize(.small)
+                            Text("Reading the scene…").font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.top, 6)
+                    .help("Your Mac reads the scene and suggests how each line feels. The script stays on this Mac.")
+                }
             }
             .padding(16)
             Divider()
@@ -31,6 +42,7 @@ struct DeliveryNotesView: View {
             .padding(12)
         }
         .frame(width: 640, height: 560)
+        .task(id: model.readsScenes) { await model.read(scene) }
         .onDisappear { model.previewSpeaker.stop() }
     }
 }

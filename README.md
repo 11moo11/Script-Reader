@@ -93,6 +93,17 @@ the result. These engines need a moment per line, so **Start Rehearsal** sets th
 records whatever your partners need, then begins. **Start Now** skips the wait.
 Partners' other reactions are recorded while you rehearse.
 
+Where the script says nothing about a line, the Mac works it out. With Apple Intelligence
+on macOS 26 or later, its own language model first reads the whole scene, stage directions
+included, and then decides what each character feels as they answer. The script never leaves
+the Mac. The script's directions, your marks and your own notes always win, and **Fill in feelings
+from the whole scene** in Delivery Notes turns this off. It takes up to half a minute, once per part.
+
+Qwen copies the mood of the recording it takes a voice from, so `voices/moods` has each voice
+angry, sad, afraid and happy as well as calm, where a good enough take turned up. Strong
+feelings start from those.
+`tools/make_moods.py` made them.
+
 ### Marking up the script
 
 Switch a part from **Practice** to **Script** to read it as a page. Click a line to

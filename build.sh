@@ -15,6 +15,7 @@ cp Info.plist "$APP/Contents/Info.plist"
 mkdir -p "$APP/Contents/Resources/voices"
 cp setup-voices.sh "$APP/Contents/Resources/"
 cp voices/*.py "$APP/Contents/Resources/voices/"
+cp -R voices/moods "$APP/Contents/Resources/voices/"
 # Actors to compare with in Voice Check.
 cp -R examples "$APP/Contents/Resources/"
 # Record which version this is, for the updater.

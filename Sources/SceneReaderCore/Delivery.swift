@@ -8,18 +8,45 @@ public enum Emotion: String, CaseIterable {
     private static let stems: [(Emotion, [String])] = [
         (.angry, ["ang", "furious", "fury", "rage", "sharp", "arrogan", "bitter", "exasperat", "irritat",
                   "annoy", "snap", "harsh", "rough", "shout", "yell", "indignant", "hostile", "stern",
-                  "command", "accus", "threat", "cold"]),
+                  "command", "accus", "threat", "cold", "outrag", "frustrat"]),
         (.afraid, ["afraid", "fear", "fright", "terrif", "terror", "panic", "nervous", "anxious", "worr",
-                   "uneas", "tense", "alarm", "scared", "trembl", "desperat"]),
+                   "uneas", "tense", "alarm", "scared", "trembl", "desperat", "frantic", "horrif", "horror", "dread"]),
         (.sad, ["sad", "weep", "cry", "crying", "tear", "sob", "griev", "grief", "wear", "tired", "asham",
                 "resign", "vanquish", "wistful", "exhaust", "hurt", "sorrow", "mourn", "despair",
-                "dazed", "lonel", "defeat", "sigh", "regret", "hopeless"]),
+                "dazed", "lonel", "defeat", "sigh", "regret", "hopeless", "heartbr", "devastat", "humiliat", "helpless"]),
         (.disgusted, ["disgust", "contempt", "scorn", "sneer", "revuls"]),
         (.surprised, ["surpris", "astonish", "amaz", "unbeliev", "disbelie", "incredul", "shock",
                       "startl", "puzzl", "stunned", "bewilder"]),
         (.happy, ["happ", "joy", "laugh", "smil", "cheer", "excit", "delight", "eager", "glad", "elat",
                   "encourag", "playful", "amus", "proud", "grin", "giggl", "teas"]),
     ]
+    /// Beginnings of words for a feeling at full strength.
+    private static let strong: [(Emotion, [String])] = [
+        (.angry, ["angr", "anger", "furious", "fury", "rage", "raging", "enrag", "outrag", "shout", "yell", "harsh",
+                  "bitter", "hostile", "accus", "frustrat"]),
+        (.afraid, ["afraid", "fear", "fright", "terrif", "terror", "panic", "scared", "trembl", "desperat", "alarm",
+                   "frantic", "horrif", "horror", "dread"]),
+        (.sad, ["sad", "weep", "cry", "tear", "sob", "griev", "grief", "despair", "heartbr", "mourn", "devastat",
+                "hopeless", "hurt", "sorrow", "asham", "humiliat", "helpless"]),
+        (.happy, ["happ", "joy", "overjoy", "laugh", "delight", "excit", "elat", "thrill", "ecsta", "cheer"]),
+    ]
+    private static let softeners = ["a little", "a bit", "slight", "mild", "faint", "calm", "holding back", "hiding",
+                                    "suppress", "trying not", "controlled", "restrained", "subdued", "wry"]
+
+    /// The feeling an actor should be full of from the start of the line, if
+    /// a note asks for one that strongly. A quiet or mixed note doesn't.
+    public static func mood(in note: String) -> Emotion? {
+        // What the other person feels is not what the speaker feels.
+        let own = (note.range(of: "responding to ").map { String(note[..<$0.lowerBound]) } ?? note).lowercased()
+        guard !softeners.contains(where: own.contains) else { return nil }
+        // "taken aback by Ann's anger" isn't angry.
+        let felt = own.components(separatedBy: ",").map { $0.components(separatedBy: " by ")[0] }.joined(separator: ", ")
+        for word in words(in: felt).reversed() {
+            if let match = strong.first(where: { $0.1.contains(where: word.hasPrefix) }) { return match.0 }
+        }
+        return nil
+    }
+
     /// Words that describe a voice without naming one of the feelings above.
     private static let manner = ["whisper", "soft", "quiet", "loud", "gentl", "tender", "calm", "warm",
         "kind", "affection", "slow", "quick", "fast", "urgent", "hurried", "intens", "intent", "halting",
@@ -56,9 +83,11 @@ public enum Delivery {
     ///
     /// My marks add how a character is from some line on. With `reactions`,
     /// whoever speaks to that character is told about it as well.
+    /// `readings` are the feelings found by reading the whole scene. They fill
+    /// in where neither the script nor a mark says anything.
     /// Without `guesses`, only what the script or a mark asks of that very line.
     public static func notes(for scene: ScriptScene, marks: [ScriptMark] = [], reactions: Bool = true,
-                             guesses: Bool = true) -> [Int: String] {
+                             readings: [Int: String] = [:], guesses: Bool = true) -> [Int: String] {
         let placed = ScriptMark.placed(marks.filter { $0.about != nil && !$0.text.isEmpty }, in: scene)
         var state: [String: String] = [:]
         var result: [Int: String] = [:]
@@ -75,6 +104,7 @@ public enum Delivery {
             }
             guard element.kind == .dialogue, let speaker = element.speaker else { continue }
             var parts: [String] = []
+            var isHushed = false
             // The script's own direction comes last, as it is about this line.
             if let mine = now[speaker] { parts.append(mine) }
             let directions = asides(in: element.text).filter(isDirection)
@@ -82,10 +112,13 @@ public enum Delivery {
                 let note = directions.joined(separator: ", then ")
                 parts.append(note)
                 if Emotion.named(in: note) != nil { mood[speaker] = (directions.last!, i) }
+            } else if guesses, now[speaker] == nil, let reading = readings[element.id], !reading.isEmpty {
+                parts.append(reading)
+                isHushed = ["quiet", "calm", "soft", "gentl", "whisper"].contains(where: reading.contains)
             } else if guesses, let last = mood[speaker], i - last.at <= lasting {
                 parts.append("still " + last.note)
             }
-            if guesses, let hint = punctuation(element.spoken) { parts.append(hint) }
+            if guesses, !isHushed, let hint = punctuation(element.spoken) { parts.append(hint) }
             if reactions, !now.isEmpty, let other = listener(at: i, in: scene), let theirs = now[other] {
                 parts.append("responding to \(other)'s mood (\(theirs))")
             }
@@ -107,8 +140,9 @@ public enum Delivery {
 
     /// Other ways to say each line that answers one of mine, by how I sound.
     /// The speaker's own directions still come first.
-    public static func reactions(to me: String, in scene: ScriptScene, marks: [ScriptMark] = []) -> [Int: [Emotion: String]] {
-        let own = notes(for: scene, marks: marks, reactions: false)
+    public static func reactions(to me: String, in scene: ScriptScene, marks: [ScriptMark] = [],
+                                 readings: [Int: String] = [:]) -> [Int: [Emotion: String]] {
+        let own = notes(for: scene, marks: marks, reactions: false, readings: readings)
         var result: [Int: [Emotion: String]] = [:]
         var previous: String?
         for element in scene.elements where element.kind == .dialogue {

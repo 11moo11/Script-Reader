@@ -24,6 +24,9 @@ struct ScriptSettings: Codable {
     var pitches: [String: Double]?
     /// What I wrote in the margins.
     var marks: [ScriptMark]?
+    /// What everyone feels, found by reading whole scenes, by line. Empty
+    /// where nothing was found.
+    var readings: [String: String]?
     /// Lines I corrected.
     var corrections: [Correction]?
     /// Whether the page about the whole play is showing instead of a scene.
@@ -79,6 +82,11 @@ final class AppModel: ObservableObject {
     /// Show how I sound while I speak.
     @AppStorage("showsTone") var showsTone = false
     @AppStorage("partnersReact") var partnersReact = true
+    /// Read a scene as a whole to decide how my partners feel in it.
+    @AppStorage("readsScenes") var readsScenes = true
+    /// The scene being read just now.
+    @Published private(set) var readingScene: Int?
+    private var sceneReading: Task<Void, Never>?
     /// The script as it was read, before my corrections.
     private var original: Script?
     /// Hears how I say my lines, once installed. Started by the first rehearsal.
@@ -118,7 +126,8 @@ final class AppModel: ObservableObject {
     private func reactions(in scene: ScriptScene) -> [Int: [Emotion: String]] {
         guard canReact, partnersReact, let me = settings.myCharacter else { return [:] }
         let chosen = Set(scene.elements.filter(hasOwnNote).map(\.id))
-        return Delivery.reactions(to: me, in: scene, marks: settings.marks ?? []).filter { !chosen.contains($0.key) }
+        return Delivery.reactions(to: me, in: scene, marks: settings.marks ?? [],
+                                  readings: readings(in: scene)).filter { !chosen.contains($0.key) }
     }
 
     /// How my own lines should sound, by element id: the script's directions,
@@ -444,11 +453,51 @@ final class AppModel: ObservableObject {
     func notes(for scene: ScriptScene) -> [Int: String] {
         guard takesDirection else { return [:] }
         // Ming only takes the name of a feeling, which should be the speaker's own.
-        var notes = Delivery.notes(for: scene, marks: settings.marks ?? [], reactions: engine != .ming)
+        var notes = Delivery.notes(for: scene, marks: settings.marks ?? [], reactions: engine != .ming,
+                                   readings: readings(in: scene))
         if let mine = settings.notes {
             for element in scene.elements { if let note = mine[noteKey(element)] { notes[element.id] = note } }
         }
         return notes
+    }
+
+    // MARK: Reading the scene
+
+    var canReadScenes: Bool { takesDirection && SceneDirector.isAvailable }
+
+    private func readingKey(_ element: ScriptElement) -> String { "\(element.id)|\(noteKey(element))" }
+
+    private func readings(in scene: ScriptScene) -> [Int: String] {
+        guard readsScenes, let known = settings.readings else { return [:] }
+        return Dictionary(uniqueKeysWithValues: scene.elements.compactMap { element in
+            known[readingKey(element)].map { (element.id, $0) }
+        })
+    }
+
+    private func unread(in scene: ScriptScene) -> [ScriptElement] {
+        guard readsScenes, canReadScenes else { return [] }
+        return scene.elements.filter { $0.kind == .dialogue && settings.readings?[readingKey($0)] == nil }
+    }
+
+    /// Finds out what everyone feels in a scene, unless that is known.
+    func read(_ scene: ScriptScene) async {
+        if let sceneReading { await sceneReading.value }
+        let lines = unread(in: scene)
+        guard !lines.isEmpty, !Task.isCancelled else { return }
+        let url = scriptURL
+        readingScene = scene.id
+        let task = Task {
+            let found = await SceneDirector.read(scene, wanted: Set(lines.map(\.id)))
+            // Another script may be open by now. With no answer at all the
+            // model was busy or not ready, so ask again next time.
+            if !Task.isCancelled, scriptURL == url, !found.isEmpty {
+                settings.readings = (settings.readings ?? [:]).merging(lines.map { (readingKey($0), found[$0.id] ?? "") }) { $1 }
+            }
+            readingScene = nil
+            sceneReading = nil
+        }
+        sceneReading = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
     /// Changes a note, or goes back to the script's own with nil.
@@ -527,6 +576,19 @@ final class AppModel: ObservableObject {
 
     /// Starts once my partners' lines are recorded, setting the stage meanwhile.
     func prepareRehearsal() {
+        guard let scene = chosenScene, !unread(in: scene).isEmpty else { return recordAndStart() }
+        previewSpeaker.stop()
+        stage = StageSetting(partners: scene.speakersInOrder.filter { $0 != settings.myCharacter },
+                             before: 0, done: 0, of: 0, isReading: true)
+        recordingWatch?.cancel()
+        recordingWatch = Task { [weak self] in
+            await self?.read(scene)
+            guard !Task.isCancelled, let self else { return }
+            self.recordAndStart()
+        }
+    }
+
+    private func recordAndStart() {
         let lines = sceneRequests()
         guard let client = NaturalVoices.client, lines.contains(where: { client.missing($0) > 0 }) else { return startRehearsal() }
         setStage(for: lines)

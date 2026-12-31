@@ -11,10 +11,12 @@ struct StageSetting: Equatable {
     var done: Int
     let of: Int
     let began = Date()
+    /// Whether the scene is still being read, before anything is recorded.
+    var isReading = false
     var isReady = false
 
     /// The part of this recording that is finished, from 0 to 1.
-    var progress: Double { isReady ? 1 : of > before ? Double(done - before) / Double(of - before) : 1 }
+    var progress: Double { isReading ? 0 : isReady ? 1 : of > before ? Double(done - before) / Double(of - before) : 1 }
 
     /// Judged by the pace so far, once there is one.
     func timeLeft(at now: Date) -> String? {
@@ -93,7 +95,7 @@ struct StageView: View {
     private var caption: some View {
         TimelineView(.periodic(from: stage.began, by: 4)) { time in
             let turn = max(0, Int(time.date.timeIntervalSince(stage.began) / 4))
-            let saying = stage.isReady ? "Places, everyone!"
+            let saying = stage.isReading ? "Reading the scene…" : stage.isReady ? "Places, everyone!"
                 : sayings[turn % sayings.count]
             Text(saying)
                 .font(.system(size: 30, weight: .semibold, design: .serif))
@@ -110,7 +112,7 @@ struct StageView: View {
 
     private var facts: some View {
         TimelineView(.periodic(from: stage.began, by: 5)) { time in
-            Text(["Recorded \(stage.done) of \(count(stage.of, "line"))", stage.timeLeft(at: time.date)]
+            Text(stage.isReading ? "Working out how everyone feels, line by line" : ["Recorded \(stage.done) of \(count(stage.of, "line"))", stage.timeLeft(at: time.date)]
                 .compactMap { $0 }.joined(separator: " · "))
                 .font(.callout)
                 .monospacedDigit()
