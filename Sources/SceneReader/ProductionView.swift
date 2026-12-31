@@ -13,6 +13,8 @@ struct ProductionView: View {
         VStack(spacing: 0) {
             header.banner()
             form
+            Divider()
+            startBar.padding(14)
         }
         .background(theme.page)
     }
@@ -20,13 +22,16 @@ struct ProductionView: View {
     private var form: some View {
         Form {
             Section {
-                Picker("My role", selection: $model.role) {
+                Picker(selection: $model.role) {
                     if model.role == nil { Text("Choose your role").tag(Role?.none) }
                     Text("Director").tag(Role?.some(.director))
                     Divider()
                     ForEach(script.characters) { Text($0.name).tag(Role?.some(.character($0.name))) }
+                } label: {
+                    Text("My role")
+                    if model.directs { Text("Every line is spoken for you. The microphone stays off.") }
                 }
-                if model.directs { watching }
+                if model.directs { Toggle("Go on to the next part when one ends", isOn: $model.playsOn) }
                 if let me = model.settings.myCharacter {
                     let parts = script.scenes.filter { $0.lineCount(for: me) > 0 }
                     LabeledContent("My lines", value: count(parts.reduce(0) { $0 + $1.lineCount(for: me) }, "line"))
@@ -53,19 +58,24 @@ struct ProductionView: View {
         .sheet(isPresented: $showsSounds) { PronunciationsView() }
     }
 
-    /// Where the director sits back.
-    @ViewBuilder private var watching: some View {
-        let place = script.scenes[min(model.settings.sceneID, script.scenes.count - 1)]
-        LabeledContent {
-            if place.id != script.scenes.first?.id, !place.speakers.isEmpty {
-                Button("Watch from \(place.title)") { model.watch(from: place) }
+    private var startBar: some View {
+        HStack {
+            if model.role == nil {
+                Text("Choose your role to begin.").foregroundStyle(.secondary)
+            } else if model.firstPart == nil {
+                Text(model.directs ? "Nobody speaks in this play." : "Your character has no lines.").foregroundStyle(.secondary)
             }
-            Button("Watch from the Beginning") { model.watchFromBeginning() }.buttonStyle(.borderedProminent)
-        } label: {
-            Text("The play")
-            Text("Every part is played for you. The microphone stays off.")
+            Spacer()
+            let place = script.scenes[min(model.settings.sceneID, script.scenes.count - 1)]
+            if model.directs, let first = model.firstPart, place.id > first.id, !place.speakers.isEmpty {
+                Button("Watch from \(place.title)") { model.goOn(to: place) }
+            }
+            Button(model.directs ? "Watch from the Beginning" : "Rehearse from the Top") { model.startFromTheTop() }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.firstPart == nil)
+                .help(model.directs ? "Plays the show from its first part" : "Rehearses every part you're in, one after another")
         }
-        Toggle("Go on to the next part when one ends", isOn: $model.playsOn)
+        .controlSize(.large)
     }
 
     private var header: some View {

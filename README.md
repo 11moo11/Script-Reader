@@ -54,6 +54,9 @@ page. Your words light up as they are heard, and the scene continues when you ha
 finished the line. Wear headphones if you can. With AirPods, pick the Mac's own
 microphone in System Settings → Sound → Input, or partner voices will sound muffled.
 
+To run the whole show, press **Rehearse from the Top** in **Full Production**. It goes through
+every part you're in, one after another, and leaves out the others.
+
 As the **Director** you play nobody: every line is spoken for you, the microphone stays off, and
 one part follows the next. **Watch from the Beginning** in **Full Production** plays the whole show.
 The voices follow your notes in **Script** and **Delivery Notes…**, which now cover the entire cast.

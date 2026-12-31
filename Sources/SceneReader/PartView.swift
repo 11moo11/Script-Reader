@@ -159,7 +159,7 @@ struct PartView: View {
                 Text("Your character has no lines in this part.").foregroundStyle(.secondary)
             }
             Spacer()
-            Button(model.directs ? "Watch This Part" : "Start Rehearsal") { model.prepareRehearsal() }
+            Button(model.directs ? "Watch This Part" : "Start Rehearsal") { model.startChosenPart() }
                 .keyboardShortcut(model.isCorrecting || isSearching ? nil : .defaultAction)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

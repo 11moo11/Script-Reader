@@ -94,7 +94,9 @@ final class AppModel: ObservableObject {
     @AppStorage("playsSounds") var playsSounds = true
     /// As the director, go on to the next part when one ends.
     @AppStorage("playsOn") var playsOn = true
-    /// Gets the next part ready while I watch this one.
+    /// Whether I'm rehearsing all of my parts in a row.
+    @Published private(set) var isRunThrough = false
+    /// Gets the next part ready during this one.
     private var nextPart: Task<Void, Never>?
     /// Read a scene as a whole to decide how my partners feel in it.
     @AppStorage("readsScenes") var readsScenes = true
@@ -663,16 +665,24 @@ final class AppModel: ObservableObject {
         prepareNextPart(during: session)
     }
 
-    // MARK: Watching the play
+    // MARK: From one part to the next
 
-    private func hasLines(_ scene: ScriptScene) -> Bool { scene.elements.contains { $0.kind == .dialogue } }
+    /// Whether there is something for me in a part: my lines, or anyone's if I direct.
+    private func isForMe(_ scene: ScriptScene) -> Bool {
+        scene.elements.contains { $0.kind == .dialogue && (directs || $0.speaker == settings.myCharacter) }
+    }
 
-    /// The part after the chosen one, leaving out any where nobody speaks.
-    var partAfter: ScriptScene? { script?.scenes.dropFirst(settings.sceneID + 1).first(where: hasLines) }
+    var firstPart: ScriptScene? { role == nil ? nil : script?.scenes.first(where: isForMe) }
+
+    /// The next part after the chosen one that has something for me.
+    var partAfter: ScriptScene? { script?.scenes.dropFirst(settings.sceneID + 1).first(where: isForMe) }
+
+    /// Whether the next part follows by itself.
+    var goesOn: Bool { directs ? playsOn : isRunThrough }
 
     private func prepareNextPart(during session: Rehearsal) {
         nextPart?.cancel()
-        guard directs, playsOn, takesDirection, let scene = partAfter else { return }
+        guard goesOn, takesDirection, let scene = partAfter else { return }
         nextPart = Task { [weak self] in
             await self?.read(scene)
             guard !Task.isCancelled, let self, self.rehearsal === session else { return }
@@ -680,15 +690,23 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Plays the show from a part on, or only that part.
-    func watch(from scene: ScriptScene) {
-        endRehearsal()
+    /// Starts another part, keeping up a run-through.
+    func goOn(to scene: ScriptScene) {
+        leaveRehearsal()
         if settings.sceneID != scene.id { settings.sceneID = scene.id }
         prepareRehearsal()
     }
 
-    func watchFromBeginning() {
-        if let first = script?.scenes.first(where: hasLines) { watch(from: first) }
+    /// Plays the show from its first part, or rehearses all of mine.
+    func startFromTheTop() {
+        guard let firstPart else { return }
+        isRunThrough = !directs
+        goOn(to: firstPart)
+    }
+
+    func startChosenPart() {
+        isRunThrough = false
+        prepareRehearsal()
     }
 
     /// Lines of mine that are long enough to try the microphone on.
@@ -698,6 +716,11 @@ final class AppModel: ObservableObject {
     }
 
     func endRehearsal() {
+        isRunThrough = false
+        leaveRehearsal()
+    }
+
+    private func leaveRehearsal() {
         nextPart?.cancel()
         nextPart = nil
         rehearsal?.shutDown()

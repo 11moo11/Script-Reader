@@ -18,8 +18,9 @@ struct RehearsalView: View {
 
     private var hasReview: Bool { rehearsal.options.givesFeedback && !rehearsal.takes.isEmpty }
 
-    /// The part that follows this one while I watch.
-    private var next: ScriptScene? { rehearsal.isWatching ? model.partAfter : nil }
+    /// The part that follows this one, when I watch or run through all of mine.
+    private var next: ScriptScene? { rehearsal.isWatching || model.isRunThrough ? model.partAfter : nil }
+    private var isOver: Bool { rehearsal.phase == .finished && !showsReview }
     /// How long the end of a part is left to sink in, in seconds.
     private static let interval = 4.0
 
@@ -40,11 +41,12 @@ struct RehearsalView: View {
             .onAppear { revealControls() }
             .onDisappear { hideTask?.cancel() }
             .onChange(of: rehearsal.phase) { if rehearsal.phase == .finished, hasReview { showsReview = true } }
-            .task(id: rehearsal.phase) {
-                guard rehearsal.phase == .finished, model.playsOn, let next else { return }
+            .task(id: isOver) {
+                guard isOver, model.goesOn, let next else { return }
                 try? await Task.sleep(for: .seconds(Self.interval))
-                // Going back a line in the meantime cancels this.
-                if !Task.isCancelled, model.rehearsal === rehearsal { model.watch(from: next) }
+                // Going back a line in the meantime cancels this, and so does
+                // the review of my lines, until I close it.
+                if !Task.isCancelled, model.rehearsal === rehearsal { model.goOn(to: next) }
             }
             .sheet(isPresented: $showsReview) {
                 ReviewView(rehearsal: rehearsal).environment(\.colorScheme, .dark)
@@ -252,7 +254,7 @@ struct RehearsalView: View {
                     .disabled(rehearsal.options.cuesOnly)
                     if rehearsal.isWatching {
                         control("Next Part", "forward.fill", next.map { "Go on to \($0.title) (N)" } ?? "This is the last part", key: "n") {
-                            if let next { model.watch(from: next) }
+                            if let next { model.goOn(to: next) }
                         }
                         .disabled(next == nil)
                     } else {
@@ -307,15 +309,15 @@ struct RehearsalView: View {
                 Text("Your line")
             }
         case .finished:
-            if hasReview {
+            if hasReview, next == nil || !isOver {
                 Button { showsReview = true } label: { pill { Label("How it came across", systemImage: "waveform") } }
                     .buttonStyle(.plain)
             } else {
                 pill {
-                    if rehearsal.isWatching, let next {
-                        Label(model.playsOn ? "\(next.title) is next…" : "End of \(rehearsal.scene.title)", systemImage: "checkmark")
+                    if let next {
+                        Label(model.goesOn ? "\(next.title) is next…" : "End of \(rehearsal.scene.title)", systemImage: "checkmark")
                     } else {
-                        Label(rehearsal.isWatching ? "The end" : "End of scene", systemImage: "checkmark")
+                        Label(rehearsal.isWatching || model.isRunThrough ? "The end" : "End of scene", systemImage: "checkmark")
                     }
                 }
             }
