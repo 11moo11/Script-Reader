@@ -57,6 +57,10 @@ microphone in System Settings → Sound → Input, or partner voices will sound 
 To run the whole show, press **Rehearse from the Top** in **Full Production**. It goes through
 every part you're in, one after another, and leaves out the others.
 
+To go over only your own part, press **Rehearse Just My Lines** next to it. Every line you
+have comes with the line before it and the line after it, and at the end of each scene the
+app shows and says that your part in it is over, then goes on to the next one you're in.
+
 As the **Director** you play nobody: every line is spoken for you, the microphone stays off, and
 one part follows the next. **Watch from the Beginning** in **Full Production** plays the whole show.
 The voices follow your notes in **Script** and **Delivery Notes…**, which now cover the entire cast.
@@ -148,8 +152,10 @@ The search at the top right (⌘F) finds words anywhere in the play, whatever th
 or punctuation. Return goes to the next line, into later parts too, and Escape clears it.
 
 If a line was scanned or read wrong, double-click it to correct the words, or click
-the name above to change who says them. Return keeps the change and Escape drops it. The
-PDF isn't changed; control-click the line and choose **Restore Original Text** to undo it.
+the name above to change who says them. **Split Line…** shares a line out between several
+people: click the word where the next person starts, then choose who says each piece. You can
+also add a role that isn't in the script. Return keeps the change and Escape drops it. The
+PDF isn't changed; control-click the line and choose **Restore Original Line** to undo it.
 
 ### How your lines come across
 

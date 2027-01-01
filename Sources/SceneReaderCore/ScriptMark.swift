@@ -41,14 +41,17 @@ public struct ScriptMark: Codable, Equatable, Identifiable {
 
     /// The marks in a scene, by the id of the line they are next to now.
     public static func placed(_ marks: [ScriptMark], in scene: ScriptScene) -> [Int: [ScriptMark]] {
-        guard !marks.isEmpty, let first = scene.elements.first?.id, let last = scene.elements.last?.id else { return [:] }
+        guard !marks.isEmpty, let first = scene.elements.first?.line, let last = scene.elements.last?.line, first <= last else { return [:] }
         var lines: [String: [Int]] = [:]
         for element in scene.elements { lines[key(element), default: []].append(element.id) }
         var result: [Int: [ScriptMark]] = [:]
         for mark in marks {
-            guard let line = lines[mark.key]?.min(by: { abs($0 - mark.line) < abs($1 - mark.line) }) else { continue }
+            // Pieces of one line are equally near, so the very one goes first.
+            let near = ScriptElement.line(of: mark.line)
+            func distance(_ id: Int) -> (Int, Int) { (abs(ScriptElement.line(of: id) - near), abs(id - mark.line)) }
+            guard let line = lines[mark.key]?.min(by: { distance($0) < distance($1) }) else { continue }
             // "Yes." in another scene is not the "Yes." that was marked.
-            guard line == mark.line || abs(line - mark.line) <= 40 || (first...last).contains(mark.line) else { continue }
+            guard distance(line).0 <= 40 || (first...last).contains(near) else { continue }
             result[line, default: []].append(mark)
         }
         return result

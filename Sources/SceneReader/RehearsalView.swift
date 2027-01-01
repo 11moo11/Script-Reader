@@ -21,8 +21,11 @@ struct RehearsalView: View {
     /// The part that follows this one, when I watch or run through all of mine.
     private var next: ScriptScene? { rehearsal.isWatching || model.isRunThrough ? model.partAfter : nil }
     private var isOver: Bool { rehearsal.phase == .finished && !showsReview }
+    private var showsEndCard: Bool { rehearsal.options.justMyLines && rehearsal.phase == .finished }
     /// How long the end of a part is left to sink in, in seconds.
     private static let interval = 4.0
+    /// The same, when the end is also read out.
+    private static let announcedInterval = 5.5
 
     private var showControls: Bool {
         controlsShown || overControls || rehearsal.phase == .paused || rehearsal.phase == .finished
@@ -31,6 +34,11 @@ struct RehearsalView: View {
     var body: some View {
         lyrics
             .mask { edgeFade.ignoresSafeArea() }
+            .opacity(showsEndCard ? 0 : 1)
+            .overlay {
+                if showsEndCard { endCard.transition(.opacity) }
+            }
+            .animation(.easeInOut(duration: 0.4), value: showsEndCard)
             .safeAreaInset(edge: .top, spacing: 0) { header }
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
             .background { Backdrop(image: backdrop).ignoresSafeArea() }
@@ -40,10 +48,10 @@ struct RehearsalView: View {
             }
             .onAppear { revealControls() }
             .onDisappear { hideTask?.cancel() }
-            .onChange(of: rehearsal.phase) { if rehearsal.phase == .finished, hasReview { showsReview = true } }
+            .onChange(of: rehearsal.phase) { if rehearsal.phase == .finished, hasReview, !rehearsal.options.justMyLines { showsReview = true } }
             .task(id: isOver) {
                 guard isOver, model.goesOn, let next else { return }
-                try? await Task.sleep(for: .seconds(Self.interval))
+                try? await Task.sleep(for: .seconds(rehearsal.options.justMyLines ? Self.announcedInterval : Self.interval))
                 // Going back a line in the meantime cancels this, and so does
                 // the review of my lines, until I close it.
                 if !Task.isCancelled, model.rehearsal === rehearsal { model.goOn(to: next) }
@@ -65,6 +73,35 @@ struct RehearsalView: View {
                     .frame(height: 235)
             }
         }
+    }
+
+    /// Says in large letters that my part of a scene is over, and what is next.
+    private var endCard: some View {
+        VStack(spacing: 10) {
+            Text(rehearsal.ending.words).font(.title.weight(.semibold)).opacity(0.85)
+            Text(rehearsal.ending.title)
+                .font(.system(size: 56, weight: .bold))
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.5)
+            Text(next.map { "\($0.title) is next…" } ?? "Those are all your lines in the play.")
+                .font(.title3)
+                .opacity(0.75)
+                .padding(.top, 6)
+            HStack(spacing: 12) {
+                if hasReview { Button("How It Came Across") { showsReview = true } }
+                Button(next == nil ? "Done" : "Go On Now") {
+                    if let next { model.goOn(to: next) } else { model.endRehearsal() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.large)
+            .padding(.top, 14)
+        }
+        .foregroundStyle(.white)
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Color.black.opacity(0.35).ignoresSafeArea() }
+        .accessibilityElement(children: .contain)
     }
 
     private func revealControls() {
@@ -97,6 +134,13 @@ struct RehearsalView: View {
                 VStack(alignment: .leading, spacing: 30) {
                     ForEach(Array(rehearsal.playlist.enumerated()), id: \.element) { position, i in
                         VStack(alignment: .leading, spacing: 6) {
+                            if rehearsal.options.justMyLines, rehearsal.skips(before: position) {
+                                Text("• • •")
+                                    .font(.title3)
+                                    .foregroundStyle(.white.opacity(0.4))
+                                    .padding(.bottom, 24)
+                                    .accessibilityLabel("Later in the scene")
+                            }
                             if let note = rehearsal.ownNotes[rehearsal.scene.elements[i].id] {
                                 Label(note, systemImage: "pencil")
                                     .font(.title3)
@@ -203,7 +247,7 @@ struct RehearsalView: View {
                 Spacer()
                 VStack(spacing: 1) {
                     Text(rehearsal.scene.title).font(.headline)
-                    Text(rehearsal.isWatching ? "You're directing" : "You are \(rehearsal.me)").font(.caption).foregroundStyle(.secondary)
+                    Text(rehearsal.isWatching ? "You're directing" : "You are \(rehearsal.me)" + (rehearsal.options.justMyLines ? ", just your lines" : "")).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Color.clear.frame(width: 80, height: 1)
@@ -246,7 +290,7 @@ struct RehearsalView: View {
                 }
                 HStack(alignment: .top, spacing: 4) {
                     control("Directions", "figure.walk",
-                            rehearsal.options.cuesOnly ? "My cues only leaves out stage directions" : "Read stage directions aloud (D)",
+                            rehearsal.options.cuesOnly ? "Rehearsing only your lines leaves out stage directions" : "Read stage directions aloud (D)",
                             key: "d", isOn: rehearsal.options.readDirections && !rehearsal.options.cuesOnly) {
                         model.readDirections = !rehearsal.options.readDirections
                         rehearsal.readDirections(model.readDirections)
@@ -308,6 +352,7 @@ struct RehearsalView: View {
                     .animation(.easeOut(duration: 0.1), value: rehearsal.level)
                 Text("Your line")
             }
+        case .finished where rehearsal.options.justMyLines: EmptyView()
         case .finished:
             if hasReview, next == nil || !isOver {
                 Button { showsReview = true } label: { pill { Label("How it came across", systemImage: "waveform") } }

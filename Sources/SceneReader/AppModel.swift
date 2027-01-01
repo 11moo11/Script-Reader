@@ -96,6 +96,9 @@ final class AppModel: ObservableObject {
     @AppStorage("playsOn") var playsOn = true
     /// Whether I'm rehearsing all of my parts in a row.
     @Published private(set) var isRunThrough = false
+    /// Whether that run has only my lines, with the ones right before and after them.
+    private var justMyLines = false
+    private var cuesOnly: Bool { !directs && (justMyLines || mode == .cuesOnly) }
     /// Gets the next part ready during this one.
     private var nextPart: Task<Void, Never>?
     /// Read a scene as a whole to decide how my partners feel in it.
@@ -267,7 +270,7 @@ final class AppModel: ObservableObject {
 
     /// The line as it was read, if I corrected it.
     func original(of element: ScriptElement) -> ScriptElement? {
-        originals[element.id]
+        originals[element.line]
     }
 
     /// Looked up once, since every line on screen asks for its own.
@@ -278,28 +281,64 @@ final class AppModel: ObservableObject {
             .filter { placed[$0.id] != nil }.map { ($0.id, $0) })
     }
 
-    /// Changes what a line says and who says it. What it was read as undoes that.
-    func correct(_ element: ScriptElement, speaker: String?, text: String) {
-        guard let original, let script,
-              let read = original.scenes.lazy.flatMap(\.elements).first(where: { $0.id == element.id }),
-              let scene = script.scenes.first(where: { $0.elements.contains { $0.id == element.id } }) else { return }
-        let text = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        var changed = settings
-        let replaced = Correction.placed(changed.corrections ?? [], in: original)[element.id]
-        changed.corrections = (changed.corrections ?? []).filter { $0 != replaced }
-        if text != read.text || speaker != read.speaker {
-            changed.corrections?.append(Correction(of: read, speaker: speaker, text: text))
-        }
-        let corrected = Correction.apply(changed.corrections ?? [], to: original)
-        guard let new = corrected.scenes.lazy.flatMap(\.elements).first(where: { $0.id == element.id }) else { return }
+    /// A line as it is now: one piece, unless it was split.
+    private func parts(of element: ScriptElement) -> [ScriptElement] {
+        script?.scenes.first { $0.elements.contains { $0.line == element.line } }?.elements.filter { $0.line == element.line } ?? []
+    }
 
-        // My notes stay with the line.
-        let mine = Set((marks(in: scene)[element.id] ?? []).map(\.id))
-        for i in (changed.marks ?? []).indices where mine.contains(changed.marks![i].id) { changed.marks?[i].move(to: new) }
-        let old = noteKey(element)
-        if let note = changed.notes?[old], noteKey(new) != old {
-            changed.notes?[noteKey(new)] = note
-            if !corrected.scenes.contains(where: { $0.elements.contains { noteKey($0) == old } }) { changed.notes?[old] = nil }
+    /// The whole line that an element is, or is a piece of.
+    func pieces(of element: ScriptElement) -> [Correction.Piece] { parts(of: element).map(Correction.Piece.init) }
+
+    /// Changes what a line, or a piece of one, says and who says it.
+    func correct(_ element: ScriptElement, speaker: String?, text: String) {
+        let parts = parts(of: element)
+        guard let i = parts.firstIndex(where: { $0.id == element.id }) else { return }
+        var pieces = parts.map(Correction.Piece.init)
+        pieces[i] = .init(speaker: speaker, text: text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces))
+        replace(element, with: pieces, origins: Array(pieces.indices), destinations: Array(pieces.indices))
+    }
+
+    /// Shares a whole line out between people, or puts it back together.
+    func split(_ element: ScriptElement, into pieces: [Correction.Piece]) {
+        let now = self.pieces(of: element)
+        guard !pieces.isEmpty, pieces != now else { return }
+        replace(element, with: pieces, origins: Correction.matches(of: pieces, in: now),
+                destinations: Correction.matches(of: now, in: pieces))
+    }
+
+    func restore(_ element: ScriptElement) {
+        if let original = original(of: element) { split(element, into: [.init(original)]) }
+    }
+
+    /// `origins` has the old piece that each new one comes from, and
+    /// `destinations` the new piece that each old one goes to.
+    private func replace(_ element: ScriptElement, with pieces: [Correction.Piece], origins: [Int], destinations: [Int]) {
+        guard let original, let script,
+              let read = original.scenes.lazy.flatMap(\.elements).first(where: { $0.id == element.line }),
+              let scene = script.scenes.first(where: { $0.elements.contains { $0.id == element.id } }) else { return }
+        let old = parts(of: element)
+        var changed = settings
+        let replaced = Correction.placed(changed.corrections ?? [], in: original)[element.line]
+        changed.corrections = (changed.corrections ?? []).filter { $0 != replaced }
+        if pieces != [.init(read)] { changed.corrections?.append(Correction(of: read, pieces: pieces)) }
+        let corrected = Correction.apply(changed.corrections ?? [], to: original)
+        let new = corrected.scenes.flatMap(\.elements).filter { $0.line == element.line }
+        guard new.count == pieces.count else { return }
+
+        // My notes stay with the words they were next to.
+        let marks = marks(in: scene)
+        for (i, part) in old.enumerated() {
+            let mine = Set((marks[part.id] ?? []).map(\.id))
+            for m in (changed.marks ?? []).indices where mine.contains(changed.marks![m].id) {
+                changed.marks?[m].move(to: new[destinations[i]])
+            }
+        }
+        if let notes = changed.notes {
+            let still = Set(corrected.scenes.flatMap(\.elements).map(noteKey))
+            for part in old where !still.contains(noteKey(part)) { changed.notes?[noteKey(part)] = nil }
+            for (i, part) in new.enumerated() {
+                if let note = notes[noteKey(old[origins[i]])] { changed.notes?[noteKey(part)] = note }
+            }
         }
         if !corrected.characters.contains(where: { $0.name == changed.myCharacter }) { changed.myCharacter = nil }
         self.script = corrected
@@ -568,17 +607,18 @@ final class AppModel: ObservableObject {
     /// depend on how I sound are recorded while it runs.
     private func requests(for scene: ScriptScene) -> [[SpeechRequest]] {
         guard takesDirection, role != nil else { return [] }
-        let me = settings.myCharacter, mode = directs ? .fullScene : mode
+        let me = settings.myCharacter ?? ""
         let assigned = voiceAssignments(in: scene), notes = notes(for: scene)
-        let lines = scene.elements.filter { $0.kind == .dialogue }
-        let cues = Set(zip(lines, lines.dropFirst()).filter { $1.speaker == me }.map { $0.0.id })
-        return scene.elements.compactMap { element in
-            if mode == .cuesOnly, !cues.contains(element.id) { return nil }
-            guard element.kind == .dialogue ? element.speaker != me : readDirections && mode == .fullScene,
+        let places = cuesOnly ? scene.myLines(as: me, replies: justMyLines) : Array(scene.elements.indices)
+        let lines: [[SpeechRequest]] = places.map { scene.elements[$0] }.compactMap { element in
+            guard element.kind == .dialogue ? element.speaker != me : readDirections,
                   let voice = assigned[element.speaker ?? ""]?.voice, voice.hasPrefix(NaturalVoices.prefix)
             else { return nil }
             return NaturalVoices.requests(for: say(element.spoken), voice: voice, rate: rate, note: notes[element.id])
         }
+        guard justMyLines, let narrator = assigned[""]?.voice else { return lines }
+        let ending = scene.ending(for: me)
+        return lines + [NaturalVoices.requests(for: "\(ending.words) \(ending.title).", voice: narrator, rate: rate, note: nil)]
     }
 
     private func setStage(for lines: [[SpeechRequest]]) {
@@ -657,7 +697,7 @@ final class AppModel: ObservableObject {
             notes: notes(for: scene), ownNotes: ownNotes(in: scene), aims: aims(in: scene), sounds: settings.sounds ?? [:],
             tone: directs ? nil : tone, showsTone: showsTone, reactions: reactions(in: scene),
             soundCues: playsSounds ? soundCues(in: scene).filter { !isMuted($0, in: scene) } : [],
-            options: .init(cuesOnly: mode == .cuesOnly && !directs, readDirections: readDirections,
+            options: .init(cuesOnly: cuesOnly, justMyLines: justMyLines, readDirections: readDirections,
                            hideMyLines: hideMyLines, cutInWindow: cutIn ? cutInWindow : nil, strictness: strictness, rate: rate,
                            givesFeedback: toneFeedback))
         rehearsal = session
@@ -698,14 +738,16 @@ final class AppModel: ObservableObject {
     }
 
     /// Plays the show from its first part, or rehearses all of mine.
-    func startFromTheTop() {
+    func startFromTheTop(justMyLines: Bool = false) {
         guard let firstPart else { return }
         isRunThrough = !directs
+        self.justMyLines = justMyLines && !directs
         goOn(to: firstPart)
     }
 
     func startChosenPart() {
         isRunThrough = false
+        justMyLines = false
         prepareRehearsal()
     }
 
@@ -717,6 +759,7 @@ final class AppModel: ObservableObject {
 
     func endRehearsal() {
         isRunThrough = false
+        justMyLines = false
         leaveRehearsal()
     }
 

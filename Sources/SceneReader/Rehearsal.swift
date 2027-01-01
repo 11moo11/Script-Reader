@@ -6,7 +6,11 @@ import SceneReaderCore
 final class Rehearsal: ObservableObject {
 
     struct Options {
+        /// My lines and their cues, without the rest of the scene.
         var cuesOnly: Bool
+        /// With `cuesOnly`: also what follows each of my lines, and word of
+        /// when my part is over.
+        var justMyLines = false
         var readDirections: Bool
         var hideMyLines: Bool
         /// How long before the end of a partner's line I can cut in, in
@@ -131,17 +135,7 @@ final class Rehearsal: ObservableObject {
     private static func playlist(of scene: ScriptScene, for me: String, _ options: Options) -> [Int] {
         let elements = scene.elements
         if options.cuesOnly {
-            // Each of my lines, preceded by the line spoken just before it.
-            var keep = Set<Int>()
-            var previous: Int?
-            for (i, element) in elements.enumerated() where element.kind == .dialogue {
-                if element.speaker == me {
-                    keep.insert(i)
-                    if let previous { keep.insert(previous) }
-                }
-                previous = i
-            }
-            return keep.sorted()
+            return scene.myLines(as: me, replies: options.justMyLines)
         }
         return elements.indices.filter { elements[$0].kind == .dialogue || options.readDirections }
     }
@@ -186,7 +180,7 @@ final class Rehearsal: ObservableObject {
         let lines = ordered.filter { $0.speaker != me } + ordered.filter { $0.speaker == me }
         // The replies that depend on me come last: without them, there is
         // still the usual one.
-        client.prefetch(lines.flatMap { requests(for: $0, note: notes[$0.id]) } + ordered.flatMap { element in
+        client.prefetch(lines.flatMap { requests(for: $0, note: notes[$0.id]) } + endingRequests + ordered.flatMap { element in
             (reactions[element.id] ?? [:]).sorted { $0.key.rawValue < $1.key.rawValue }
                 .flatMap { requests(for: element, note: $0.value) }
         } + later)
@@ -203,6 +197,21 @@ final class Rehearsal: ObservableObject {
         guard let voice = voices[element.speaker ?? ""]?.voice, voice.hasPrefix(NaturalVoices.prefix) else { return [] }
         return NaturalVoices.requests(for: Pronunciation.apply(sounds, to: element.spoken), voice: voice,
                                       rate: options.rate, note: note)
+    }
+
+    /// "End of your part in Act 1, Scene 2."
+    var ending: (words: String, title: String) { scene.ending(for: me) }
+    private var endingText: String { "\(ending.words) \(ending.title)." }
+
+    private var endingRequests: [SpeechRequest] {
+        guard options.justMyLines, let voice = voices[""]?.voice else { return [] }
+        return NaturalVoices.requests(for: endingText, voice: voice, rate: options.rate, note: nil)
+    }
+
+    /// Whether the scene is cut right before a place in the playlist.
+    func skips(before position: Int) -> Bool {
+        playlist.indices.contains(position) && position > 0
+            && scene.hasLines(between: playlist[position - 1], and: playlist[position])
     }
 
     // MARK: - How I sound
@@ -325,10 +334,13 @@ final class Rehearsal: ObservableObject {
         heard = .empty
         transcript = ""
         revealed = false
-        let pause = playSounds(at: position)
+        var pause = playSounds(at: position)
+        // A breath, so that the next cue doesn't seem to answer this line.
+        if options.justMyLines, position == index + 1, skips(before: position) { pause = max(pause, 0.9) }
         guard playlist.indices.contains(position) else {
             if let said { judge(said.id, said.take) { _ in } }
             phase = .finished
+            if options.justMyLines { announceEnding(after: pause) }
             return
         }
         index = position
@@ -359,6 +371,16 @@ final class Rehearsal: ObservableObject {
         } else {
             if let said { judge(said.id, said.take) { _ in } }
             speak(element, note: notes[element.id])
+        }
+    }
+
+    /// Says that my part is over, for when I'm not looking.
+    private func announceEnding(after pause: Double) {
+        let current = turn, voice = voices[""]
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(pause, 0.5)) { [weak self] in
+            guard let self, current == self.turn else { return }
+            self.soundBoard.fade(to: .underPartner)
+            self.speaker.speak(self.endingText, voice: voice?.voice, pitch: voice?.pitch ?? 1, rate: self.options.rate) {}
         }
     }
 

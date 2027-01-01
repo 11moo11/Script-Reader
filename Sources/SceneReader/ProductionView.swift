@@ -26,7 +26,7 @@ struct ProductionView: View {
                     if model.role == nil { Text("Choose your role").tag(Role?.none) }
                     Text("Director").tag(Role?.some(.director))
                     Divider()
-                    ForEach(script.characters.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
+                    ForEach(script.charactersByName) {
                         Text($0.name).tag(Role?.some(.character($0.name)))
                     }
                 } label: {
@@ -71,6 +71,11 @@ struct ProductionView: View {
             let place = script.scenes[min(model.settings.sceneID, script.scenes.count - 1)]
             if model.directs, let first = model.firstPart, place.id > first.id, !place.speakers.isEmpty {
                 Button("Watch from \(place.title)") { model.goOn(to: place) }
+            }
+            if model.role != nil, !model.directs {
+                Button("Rehearse Just My Lines") { model.startFromTheTop(justMyLines: true) }
+                    .disabled(model.firstPart == nil)
+                    .help("Goes through every line you have, with only the line before and the line after it")
             }
             Button(model.directs ? "Watch from the Beginning" : "Rehearse from the Top") { model.startFromTheTop() }
                 .buttonStyle(.borderedProminent)

@@ -11,6 +11,8 @@ struct ScriptPageView: View {
     @State private var editing: ScriptMark?
     /// The line being corrected.
     @State private var correcting: Int?
+    /// The line being split.
+    @State private var splitting: ScriptElement?
     /// When the last correction ended.
     @State private var corrected = Date.distantPast
 
@@ -37,6 +39,7 @@ struct ScriptPageView: View {
                 }
             }
         }
+        .sheet(item: $splitting) { SplitLineView(element: $0, pieces: model.pieces(of: $0)) }
         .onDisappear { model.previewSpeaker.stop() }
     }
 
@@ -60,10 +63,11 @@ struct ScriptPageView: View {
                         if let highlight { model.remove(highlight) } else { model.save(ScriptMark(at: element)) }
                     }
                     Button("Correct Text") { correcting = element.id }
-                    if let original = model.original(of: element) {
-                        Button("Restore Original Text") {
+                    if element.kind == .dialogue { Button("Split Line…") { splitting = element } }
+                    if model.original(of: element) != nil {
+                        Button("Restore Original Line") {
                             correcting = nil
-                            model.correct(element, speaker: original.speaker, text: original.text)
+                            model.restore(element)
                         }
                     }
                     if element.kind == .dialogue {
@@ -117,7 +121,7 @@ struct ScriptPageView: View {
 
     @ViewBuilder private func line(_ element: ScriptElement) -> some View {
         if correcting == element.id {
-            LineEditor(element: element) {
+            LineEditor(element: element) { splitting = element } close: {
                 guard correcting == element.id else { return }
                 correcting = nil
                 corrected = Date()
@@ -174,14 +178,16 @@ struct LineEditor: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.theme) private var theme
     let element: ScriptElement
+    let split: () -> Void
     let close: () -> Void
     @State private var text: String
     @State private var speaker: String?
     @State private var isCancelled = false
     @FocusState private var isWriting: Bool
 
-    init(element: ScriptElement, close: @escaping () -> Void) {
+    init(element: ScriptElement, split: @escaping () -> Void, close: @escaping () -> Void) {
         self.element = element
+        self.split = split
         self.close = close
         _text = State(initialValue: element.text)
         _speaker = State(initialValue: element.speaker)
@@ -190,20 +196,32 @@ struct LineEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if element.kind == .dialogue {
-                Menu {
-                    Picker("Said by", selection: $speaker) {
-                        ForEach(model.script?.characters ?? []) { Text($0.name).tag(String?.some($0.name)) }
+                HStack(spacing: 16) {
+                    Menu {
+                        Picker("Said by", selection: $speaker) {
+                            ForEach(model.script?.charactersByName ?? []) { Text($0.name).tag(String?.some($0.name)) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Text("\((speaker ?? "").uppercased()) \(Image(systemName: "chevron.up.chevron.down"))").font(.caption.bold())
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    Text("\((speaker ?? "").uppercased()) \(Image(systemName: "chevron.up.chevron.down"))").font(.caption.bold())
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .foregroundStyle(theme.accent)
+                    .help("Change who says this")
+                    Button {
+                        save()
+                        // Saved already.
+                        isCancelled = true
+                        close()
+                        split()
+                    } label: { Label("Split Line…", systemImage: "scissors").font(.caption.bold()) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(theme.accent)
+                        .help("Share this line out between several people")
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .foregroundStyle(theme.accent)
-                .help("Change who says this")
             }
             TextField("Text of the line", text: $text, axis: .vertical)
                 .labelsHidden()
