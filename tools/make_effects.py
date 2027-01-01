@@ -85,7 +85,7 @@ def soften(audio, highest):
 
 
 def interface(cache):
-    """An orchestra tuning, a tap on wood for buttons, and a page for turning to another."""
+    """An orchestra tuning, a tap on wood for buttons, and five takes of a page turning."""
     def tap(speed):
         wood = clip("dev/368522", cache)
         wood = np.interp(np.arange(0, len(wood) - 1, speed), np.arange(len(wood)), wood)
@@ -97,8 +97,33 @@ def interface(cache):
     tuning[-3 * RATE:] *= np.linspace(1, 0, 3 * RATE) ** 1.5
     page = soften(clip("dev/211246", cache), 6000)
     start = max(0, np.flatnonzero(np.abs(page) > 0.15 * np.abs(page).max())[0] - RATE // 100)
+
+    def strokes(*parts):
+        """Strokes of the paper, from and to these seconds, each running into the next."""
+        overlap = int(0.04 * RATE)
+        rise = np.sin(np.linspace(0, np.pi / 2, overlap))
+        take = np.zeros(0)
+        for begin, end in parts:
+            stroke = page[int(begin * RATE):int(end * RATE)].copy()
+            stroke[:overlap] *= rise
+            if len(take):
+                take[-overlap:] = take[-overlap:] * rise[::-1] + stroke[:overlap]
+                stroke = stroke[overlap:]
+            take = np.concatenate([take, stroke])
+        return take
+
     return {"tuning": tuning, "tap": tap(0.62), "on": tap(0.78), "off": tap(0.52),
-            "page": page[start:start + int(0.55 * RATE)]}
+            "page1": page[start:start + int(0.55 * RATE)],
+            "page2": strokes((1.24, 1.68)),
+            "page3": strokes((0.74, 1.10), (0.44, 0.62)),
+            "page4": strokes((0.24, 0.46), (1.38, 1.64)),
+            "page5": strokes((1.36, 1.56), (0.80, 1.06))}
+
+
+def loudness(audio, seconds):
+    """Of the loudest stretch this long."""
+    window = min(len(audio), int(seconds * RATE))
+    return max(np.convolve(audio ** 2, np.ones(window) / window, "valid").max(), 1e-9) ** 0.5
 
 
 def prepare(audio):
@@ -108,9 +133,7 @@ def prepare(audio):
     audio[:begin] *= np.linspace(0, 1, begin)
     audio[-end:] *= np.linspace(1, 0, end)
     # The loudest half second counts: a door is short, rain is not.
-    window = min(len(audio), RATE // 2)
-    power = np.convolve(audio ** 2, np.ones(window) / window, "valid").max()
-    return audio * min(0.12 / max(power, 1e-9) ** 0.5, 0.9 / np.abs(audio).max())
+    return audio * min(0.12 / loudness(audio, 0.5), 0.9 / np.abs(audio).max())
 
 
 def main(cache):
@@ -118,13 +141,15 @@ def main(cache):
             for name, (source, start, length) in SOUNDS.items()}
     made |= {"marching": marching(cache), "wind": wind(cache)}
     for name, audio in sorted(made.items()):
-        save(audio, "effects/" + name)
-    for name, audio in interface(cache).items():
+        save(prepare(audio), "effects/" + name)
+    made = {name: prepare(audio) for name, audio in interface(cache).items()}
+    for name, audio in made.items():
+        if name.startswith("page"): # Each take as loud as the first.
+            audio = audio * loudness(made["page1"], 0.2) / loudness(audio, 0.2)
         save(audio, "interface/" + name)
 
 
 def save(audio, name):
-    audio = prepare(audio)
     with tempfile.TemporaryDirectory() as folder:
         wav = os.path.join(folder, "sound.wav")
         soundfile.write(wav, audio, RATE, subtype="PCM_16")

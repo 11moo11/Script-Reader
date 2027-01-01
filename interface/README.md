@@ -10,4 +10,4 @@ Like the [sound effects](../effects/README.md), these are recordings that people
 |---|---|---|
 | tuning | [Orchester stimmen.mp3](https://freesound.org/s/64385/) | Ohrwurm |
 | tap, on, off | [Claves_Oneshot_Smartphone_Recording_03](https://freesound.org/s/368522/), at three pitches | cabled_mess |
-| page | [PageRustle](https://freesound.org/s/211246/) | Tomoyo Ichijouji |
+| page1 to page5 | [PageRustle](https://freesound.org/s/211246/), five takes from its strokes | Tomoyo Ichijouji |

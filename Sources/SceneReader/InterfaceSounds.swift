@@ -1,11 +1,12 @@
 import AVFoundation
+import SceneReaderCore
 import SwiftUI
 
 /// The sounds of the app itself: an orchestra tuning as it opens, and soft taps
 /// for its controls. Silent in a rehearsal and whenever the microphone is on.
 @MainActor
 enum InterfaceSounds {
-    enum Click: String, CaseIterable { case tap, on, off, page }
+    enum Click: String { case tap, on, off, page }
 
     /// The names of the settings, which are on until someone turns them off.
     static let clicksKey = "interfaceSounds", tuningKey = "tunesUp"
@@ -13,13 +14,47 @@ enum InterfaceSounds {
     static var inRehearsal = false { didSet { if inRehearsal { endTuning() } } }
     static var isListening = false { didSet { if isListening { endTuning() } } }
 
-    private static let clicks = Dictionary(uniqueKeysWithValues: Click.allCases.compactMap { click in
-        player(click.rawValue, volume: 0.25).map { (click, $0) }
+    private static let volume: Float = 0.25
+    private static let clicks = Dictionary(uniqueKeysWithValues: [Click.tap, .on, .off].compactMap { click in
+        player(click.rawValue, volume: volume).map { (click, $0) }
     })
     private static var tuning: AVAudioPlayer?
 
+    /// Turning a page is the most common sound, so it is never quite the same: one of
+    /// several takes, a little higher or lower each time.
+    private static let pages = (1...5).compactMap { file("page\($0)") }.compactMap(samples)
+    private static var lastPage = -1
+    private static var turning: [AVAudioPlayer] = []
+
+    /// How far a page goes from its own pitch, in semitones.
+    private static let pageRange = -1.5...1.5
+
+    private static func file(_ name: String) -> URL? {
+        Bundle.main.url(forResource: name, withExtension: "m4a", subdirectory: "interface")
+    }
+
+    private static func samples(of file: URL) -> (samples: [Float], rate: Double)? {
+        guard let source = try? AVAudioFile(forReading: file),
+              let buffer = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: AVAudioFrameCount(source.length)),
+              (try? source.read(into: buffer)) != nil, let data = buffer.floatChannelData else { return nil }
+        return (Array(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength))), source.processingFormat.sampleRate)
+    }
+
+    private static func turnPage() -> Bool {
+        // Any take but the last one.
+        guard let take = pages.indices.filter({ $0 != lastPage }).randomElement() else { return false }
+        lastPage = take
+        // Played faster is higher, as with a tape.
+        let pitch = Double(PitchShift.multiplier(semitones: .random(in: pageRange)))
+        let sound = TakeSound.wav(pages[take].samples[...], rate: (pages[take].rate * pitch).rounded())
+        guard let player = try? AVAudioPlayer(data: sound) else { return false }
+        player.volume = volume
+        turning = turning.filter(\.isPlaying) + [player]
+        return player.play()
+    }
+
     private static func player(_ name: String, volume: Float) -> AVAudioPlayer? {
-        guard let file = Bundle.main.url(forResource: name, withExtension: "m4a", subdirectory: "interface"),
+        guard let file = file(name),
               let player = try? AVAudioPlayer(contentsOf: file) else { return nil }
         player.volume = volume
         player.prepareToPlay()
@@ -31,14 +66,16 @@ enum InterfaceSounds {
     /// Returns whether it can be heard.
     @discardableResult
     static func play(_ click: Click) -> Bool {
-        guard isOn(clicksKey), !inRehearsal, !isListening, let player = clicks[click] else { return false }
+        guard isOn(clicksKey), !inRehearsal, !isListening else { return false }
+        if click == .page { return turnPage() }
+        guard let player = clicks[click] else { return false }
         player.currentTime = 0
         return player.play()
     }
 
     /// For when the app opens.
     static func opening() {
-        _ = clicks // Loaded now, so that the first tap isn't late.
+        _ = (clicks, pages) // Loaded now, so that the first tap isn't late.
         guard isOn(tuningKey) else { return }
         tuning = player("tuning", volume: 0.4)
         tuning?.play()
