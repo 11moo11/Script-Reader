@@ -194,6 +194,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     func speak(_ text: String, voice: String?, pitch: Float = 1, rate: Double = 1, note: String? = nil,
                completion: (() -> Void)? = nil) {
         stop()
+        InterfaceSounds.endTuning()
         self.completion = completion
         if let voice, voice.hasPrefix(NaturalVoices.prefix), NaturalVoices.client != nil {
             remaining = NaturalVoices.requests(for: text, voice: voice, rate: rate, note: note)

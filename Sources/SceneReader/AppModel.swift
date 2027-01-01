@@ -71,7 +71,7 @@ final class AppModel: ObservableObject {
     @Published var settings = ScriptSettings() { didSet { saveSettings() } }
     /// What corrected lines were read as, by line.
     private var originals: [Int: ScriptElement] = [:]
-    @Published var rehearsal: Rehearsal?
+    @Published var rehearsal: Rehearsal? { didSet { InterfaceSounds.inRehearsal = rehearsal != nil } }
     /// Whether a line is being corrected, when Return belongs to its text.
     @Published var isCorrecting = false
     @Published var voices: [Voice] = []

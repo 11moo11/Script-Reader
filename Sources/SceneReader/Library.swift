@@ -304,6 +304,7 @@ struct LibraryView: View {
                            role: AppModel.savedRole(for: production.url), height: height, labelHeight: Self.labelHeight)
         }
         .buttonStyle(.plain)
+        .environment(\.click, .page)
         // The lights follow the pointer from show to show.
         .onContinuousHover(coordinateSpace: .named("stage")) { phase in
             withAnimation(.easeOut(duration: 0.5)) {

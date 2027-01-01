@@ -109,6 +109,8 @@ struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var updater: UpdateModel
     @EnvironmentObject var library: Library
+    @AppStorage(InterfaceSounds.tuningKey) private var tunesUp = true
+    @AppStorage(InterfaceSounds.clicksKey) private var clicks = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -125,6 +127,10 @@ struct SettingsView: View {
                 Spacer()
                 Button("Change…") { library.chooseFolder() }
             }
+            Divider()
+            Text("Sounds").font(.headline)
+            Toggle("Tune the orchestra when Full Company opens", isOn: $tunesUp)
+            Toggle("Soft taps for buttons", isOn: $clicks)
             Divider()
             Text("Updates").font(.headline)
             Text(updater.version).foregroundStyle(.secondary)

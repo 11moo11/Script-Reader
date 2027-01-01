@@ -45,7 +45,7 @@ final class VoiceCheck: ObservableObject {
                           "She left the letter on the kitchen table, next to the keys and the last of the bread.",
                           "If you see him before I do, tell him the train leaves at seven and I won't wait."]
 
-    @Published private(set) var recording: Target?
+    @Published private(set) var recording: Target? { didSet { InterfaceSounds.isListening = recording != nil } }
     @Published private(set) var line: String
     @Published private(set) var heard = LineMatcher.Result.empty
     @Published private(set) var transcript = ""

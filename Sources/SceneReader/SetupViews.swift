@@ -109,6 +109,7 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Button { model.close() } label: { Label("Productions", systemImage: "chevron.left") }
                     .buttonStyle(.borderless)
+                    .environment(\.click, .page)
                     .help("Back to all productions")
                 Text(title).font(.headline).lineLimit(2).help(model.fileName)
             }
@@ -122,7 +123,7 @@ struct SetupView: View {
                     model.settings.showsWholePlay = id == Self.wholePlay
                     if id != Self.wholePlay { model.settings.sceneID = id }
                 }
-            )) {
+            ).sounding { _ in .page }) {
                 Label { Text("Full Production") } icon: { Image(systemName: "theatermasks").foregroundStyle(theme.accent) }
                     .padding(.vertical, 4)
                     .tag(Self.wholePlay)

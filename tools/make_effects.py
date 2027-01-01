@@ -1,4 +1,5 @@
-"""Makes the app's sound effects, effects/*.m4a, from public domain recordings.
+"""Makes the app's sound effects, effects/*.m4a, and the sounds of its buttons,
+interface/*.m4a, from public domain recordings.
 
     make_effects.py [CACHE_FOLDER]
 
@@ -16,7 +17,7 @@ import urllib.request
 import numpy as np
 import soundfile
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "effects")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SOURCE = "https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/main/clips"
 RATE = 44100
 # name in the app: clip (its number is the one on Freesound), start and length in seconds
@@ -76,6 +77,30 @@ def wind(cache):
     return 0.15 * howl[:length] / howl.std() + rush[:length] / rush.std()
 
 
+def soften(audio, highest):
+    """Takes the edge off: nothing much above `highest` Hz."""
+    spectrum = np.fft.rfft(audio)
+    frequencies = np.fft.rfftfreq(len(audio), 1 / RATE)
+    return np.fft.irfft(spectrum / np.sqrt(1 + (frequencies / highest) ** 4), len(audio))
+
+
+def interface(cache):
+    """An orchestra tuning, a tap on wood for buttons, and a page for turning to another."""
+    def tap(speed):
+        wood = clip("dev/368522", cache)
+        wood = np.interp(np.arange(0, len(wood) - 1, speed), np.arange(len(wood)), wood)
+        length = int(0.09 * RATE)
+        return soften(wood[:length] * np.linspace(1, 0, length) ** 2, 2500)
+
+    tuning = clip("dev/64385", cache)[int(0.6 * RATE):int(9.1 * RATE)].copy()
+    tuning[:RATE // 2] *= np.linspace(0, 1, RATE // 2)
+    tuning[-3 * RATE:] *= np.linspace(1, 0, 3 * RATE) ** 1.5
+    page = soften(clip("dev/211246", cache), 6000)
+    start = max(0, np.flatnonzero(np.abs(page) > 0.15 * np.abs(page).max())[0] - RATE // 100)
+    return {"tuning": tuning, "tap": tap(0.62), "on": tap(0.78), "off": tap(0.52),
+            "page": page[start:start + int(0.55 * RATE)]}
+
+
 def prepare(audio):
     """No clicks at the ends, and as loud as the others."""
     audio = audio - audio.mean()
@@ -93,13 +118,19 @@ def main(cache):
             for name, (source, start, length) in SOUNDS.items()}
     made |= {"marching": marching(cache), "wind": wind(cache)}
     for name, audio in sorted(made.items()):
-        audio = prepare(audio)
-        with tempfile.TemporaryDirectory() as folder:
-            wav = os.path.join(folder, "sound.wav")
-            soundfile.write(wav, audio, RATE, subtype="PCM_16")
-            subprocess.run(["/usr/bin/afconvert", "-f", "m4af", "-d", "aac", "-b", "80000", wav,
-                            os.path.join(OUT, name + ".m4a")], check=True)
-        print(f"{name}: {len(audio) / RATE:.1f} s")
+        save(audio, "effects/" + name)
+    for name, audio in interface(cache).items():
+        save(audio, "interface/" + name)
+
+
+def save(audio, name):
+    audio = prepare(audio)
+    with tempfile.TemporaryDirectory() as folder:
+        wav = os.path.join(folder, "sound.wav")
+        soundfile.write(wav, audio, RATE, subtype="PCM_16")
+        subprocess.run(["/usr/bin/afconvert", "-f", "m4af", "-d", "aac", "-b", "80000", wav,
+                        os.path.join(ROOT, name + ".m4a")], check=True)
+    print(f"{name}: {len(audio) / RATE:.2f} s")
 
 
 if __name__ == "__main__":

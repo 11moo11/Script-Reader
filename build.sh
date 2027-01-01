@@ -20,6 +20,8 @@ cp voices/*.py "$APP/Contents/Resources/voices/"
 cp -R voices/moods "$APP/Contents/Resources/voices/"
 # Sound effects for the stage directions.
 cp -R effects "$APP/Contents/Resources/"
+# The sounds of the app itself.
+cp -R interface "$APP/Contents/Resources/"
 # Actors to compare with in Voice Check.
 cp -R examples "$APP/Contents/Resources/"
 # Record which version this is, for the updater.

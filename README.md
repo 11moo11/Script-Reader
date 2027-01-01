@@ -124,6 +124,12 @@ Full Company plays it, and your partners wait a moment for it to be heard. It ge
 The 25 sounds are built in, so there is nothing to download. They are public domain recordings from
 [Freesound](https://freesound.org), credited in `effects/README.md`. `tools/make_effects.py` made them.
 
+### The app's own sounds
+
+An orchestra tunes as Full Company opens, and buttons make a soft tap on wood. They are silent in
+a rehearsal and while the microphone listens. **Settings… > Sounds** switches off either one. These are
+also public domain recordings, credited in `interface/README.md`.
+
 ### Marking up the script
 
 Switch a part from **Practice** to **Script** to read it as a page. Click a line to
