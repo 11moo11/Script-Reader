@@ -26,7 +26,9 @@ struct ProductionView: View {
                     if model.role == nil { Text("Choose your role").tag(Role?.none) }
                     Text("Director").tag(Role?.some(.director))
                     Divider()
-                    ForEach(script.characters) { Text($0.name).tag(Role?.some(.character($0.name))) }
+                    ForEach(script.characters.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
+                        Text($0.name).tag(Role?.some(.character($0.name)))
+                    }
                 } label: {
                     Text("My role")
                     if model.directs { Text("Every line is spoken for you. The microphone stays off.") }

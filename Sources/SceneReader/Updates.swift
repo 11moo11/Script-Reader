@@ -130,7 +130,7 @@ struct SettingsView: View {
             Divider()
             Text("Sounds").font(.headline)
             Toggle("Tune the orchestra when Full Company opens", isOn: $tunesUp)
-            Toggle("Soft taps for buttons", isOn: $clicks)
+            Toggle("Footsteps for buttons and rustling pages", isOn: $clicks)
             Divider()
             Text("Updates").font(.headline)
             Text(updater.version).foregroundStyle(.secondary)

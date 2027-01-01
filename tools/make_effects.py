@@ -85,12 +85,16 @@ def soften(audio, highest):
 
 
 def interface(cache):
-    """An orchestra tuning, a tap on wood for buttons, and five takes of a page turning."""
-    def tap(speed):
-        wood = clip("dev/368522", cache)
-        wood = np.interp(np.arange(0, len(wood) - 1, speed), np.arange(len(wood)), wood)
-        length = int(0.09 * RATE)
-        return soften(wood[:length] * np.linspace(1, 0, length) ** 2, 2500)
+    """An orchestra tuning, five steps on a stage for buttons, and five takes of a page turning."""
+    heels = soften(clip("dev/272492", cache), 3000)
+
+    def step(near):
+        """The step around this second, slower and so lower: a soft shoe, not a heel."""
+        around = heels[int((near - 0.05) * RATE):int((near + 0.3) * RATE)]
+        begin = np.flatnonzero(np.abs(around) > 0.2 * np.abs(around[:RATE // 7]).max())[0] - RATE // 100
+        taken = around[max(0, begin):][:int(0.17 * RATE)]
+        taken = np.interp(np.arange(0, len(taken) - 1, 0.8), np.arange(len(taken)), taken)
+        return taken * np.linspace(1, 0, len(taken))
 
     tuning = clip("dev/64385", cache)[int(0.6 * RATE):int(9.1 * RATE)].copy()
     tuning[:RATE // 2] *= np.linspace(0, 1, RATE // 2)
@@ -112,7 +116,8 @@ def interface(cache):
             take = np.concatenate([take, stroke])
         return take
 
-    return {"tuning": tuning, "tap": tap(0.62), "on": tap(0.78), "off": tap(0.52),
+    steps = {f"step{i + 1}": step(near) for i, near in enumerate((1.38, 2.38, 2.87, 3.89, 4.37))}
+    return steps | {"tuning": tuning,
             "page1": page[start:start + int(0.55 * RATE)],
             "page2": strokes((1.24, 1.68)),
             "page3": strokes((0.74, 1.10), (0.44, 0.62)),
@@ -144,8 +149,8 @@ def main(cache):
         save(prepare(audio), "effects/" + name)
     made = {name: prepare(audio) for name, audio in interface(cache).items()}
     for name, audio in made.items():
-        if name.startswith("page"): # Each take as loud as the first.
-            audio = audio * loudness(made["page1"], 0.2) / loudness(audio, 0.2)
+        if name != "tuning": # Each take as loud as the first page, and steps a little louder.
+            audio = audio * (1.4 if name.startswith("step") else 1) * loudness(made["page1"], 0.2) / loudness(audio, 0.2)
         save(audio, "interface/" + name)
 
 
